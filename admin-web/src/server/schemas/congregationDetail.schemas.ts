@@ -1,3 +1,4 @@
+import { PLAN_USER_LIMITS } from '../../shared/contracts/billing';
 import { z } from 'zod';
 import { LIFECYCLE_STATUSES } from '../domain/lifecycle';
 
@@ -23,8 +24,8 @@ export const usersQuerySchema = z.object({
   status: z.enum(['active', 'inactive']).optional(),
   role: z.enum(['admin', 'supervisor', 'user']).optional(),
   cursor: z.string().trim().min(1).optional(),
-  // 250 = el límite del plan más grande (omp_250): con eso todos los
+  // 270 = el límite del plan más grande (omp_250): con eso todos los
   // llamadores actuales (que no mandan cursor/limit) siguen recibiendo la
   // congregación completa en una sola página, igual que hoy.
-  limit: z.coerce.number().int().min(1).max(250).optional().default(250),
+  limit: z.coerce.number().int().min(1).max(PLAN_USER_LIMITS.omp_250).optional().default(PLAN_USER_LIMITS.omp_250),
 });

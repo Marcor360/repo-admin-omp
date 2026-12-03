@@ -1,3 +1,5 @@
+import { PLAN_USER_LIMITS } from '../../shared/contracts/billing';
+import { normalizeLegacyPlanKey } from '../utils/planLegacy';
 import { invalidateAdminReadsAfterMutation } from '../utils/adminReadCaches';
 import { Router } from 'express';
 import { requireOwner } from '../middleware/requireOwner';
@@ -140,7 +142,31 @@ router.patch('/:userId', requireOwner, async (req, res) => {
     if (phone !== undefined) updates.phone = phone?.trim() || null;
     if (gender !== undefined) updates.gender = gender || null;
 
-    await userRef.update(updates);
+    const database = db;
+    const conflict = await database.runTransaction(async transaction => {
+      const user = await transaction.get(userRef);
+      if (user.get('congregationId') !== congregationId) return 'El usuario ya no pertenece a la congregación.';
+      if (isActive && user.get('isActive') !== true) {
+        const congregation = database.collection('congregations').doc(congregationId);
+        const lock = congregation.collection('private').doc('activeUserCapacity');
+        await transaction.get(lock);
+        const [root, legacy] = await Promise.all([transaction.get(congregation), transaction.get(congregation.collection('private').doc('plan'))]);
+        const billing = root.get('billing') ?? {};
+        const key = normalizeLegacyPlanKey(billing.planKey ?? root.get('planKey') ?? legacy.get('planKey') ?? legacy.get('planId')) ?? 'omp_80';
+        const stored = billing.activeUsersLimit ?? billing.userLimit ?? root.get('activeUsersLimit') ?? root.get('userLimit')
+          ?? legacy.get('activeUsersLimit') ?? legacy.get('userLimit');
+        const oldLimits: Record<number, number> = { 70: 100, 80: 100, 120: 170, 150: 170, 200: 270, 250: 270 };
+        const limit = typeof stored === 'number' && Number.isFinite(stored)
+          ? oldLimits[Math.floor(stored)] ?? Math.max(100, Math.floor(stored)) : PLAN_USER_LIMITS[key];
+        const query = database.collection('users').where('congregationId', '==', congregationId).where('isActive', '==', true);
+        const total = (await transaction.get(query.count())).data().count;
+        if (total >= limit) return `La congregación tiene ${total} usuarios activos y su plan permite ${limit}. No quedan lugares disponibles.`;
+        transaction.set(lock, { updatedAt: FieldValue.serverTimestamp() });
+      }
+      transaction.update(userRef, updates);
+      return null;
+    });
+    if (conflict) return res.status(409).json({ error: conflict });
 
     const updated = await userRef.get();
     const data = updated.data() as any;
