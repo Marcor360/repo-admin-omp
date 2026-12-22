@@ -1,6 +1,7 @@
 import type { Timestamp } from 'firebase/firestore';
 import type { BillingPlanKey } from '../../shared/contracts/billing';
 
+export type { StripeIds } from '../../shared/contracts/stripeIds';
 export type { BillingPlanKey } from '../../shared/contracts/billing';
 export { BILLING_PLANS, PLAN_LABELS, PLAN_PRICES_MXN, PLAN_USER_LIMITS, planDisplayLabel } from '../../shared/contracts/billing';
 
@@ -26,10 +27,6 @@ export interface CongregationBilling {
   planKey?: BillingPlanKey;
   activeUsersLimit?: number;
   userLimit?: number;
-
-  stripeCustomerId?: string | null;
-  stripeSubscriptionId?: string | null;
-  stripePriceId?: string | null;
 
   currentPeriodStart?: Timestamp | null;
   currentPeriodEnd?: Timestamp | null;
