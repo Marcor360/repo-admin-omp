@@ -6,6 +6,7 @@ import { FieldValue } from 'firebase-admin/firestore';
 import { checkAndAutoDeactivate } from './system.routes';
 import { BILLING_PLANS, type BillingPlanKey, isBillingPlanKey, PLAN_LABELS, PLAN_USER_LIMITS, PLAN_PRICES_MXN } from '../../shared/contracts/billing';
 import { resolvePlanKey } from '../utils/planLegacy';
+import { deleteProfileForGood } from '../utils/userDeletion';
 import { parseOrRespond } from '../utils/validate';
 import { congregationIdParamSchema, activityQuerySchema, lifecycleBodySchema, deleteCongregationBodySchema } from '../schemas/congregationDetail.schemas';
 import { congregationsCache, invalidateAdminReadsAfterMutation, overviewCache } from '../utils/adminReadCaches';
@@ -13,7 +14,6 @@ import { getCurrentMonthId } from '../utils/monthId';
 import { writeAuditLog } from '../utils/auditLog';
 import { type LifecycleStatus, deriveLifecycleStatus, isTransitionAllowed } from '../domain/lifecycle';
 import { getStripe } from '../utils/stripeClient';
-import { deleteProfileForGood } from '../utils/userDeletion';
 
 const router = Router();
 router.use(invalidateAdminReadsAfterMutation);
