@@ -5,7 +5,7 @@ import { findLeader, planLeadershipUpdates, type UserProfile } from '../leadersh
 const COORDINATOR = { position: 'coordinador', label: 'Coordinador' };
 const CLEANING = { position: 'encargado', department: 'limpieza', label: 'Encargado de Limpieza' };
 
-const user = (id: string, data: UserProfile['data'] = {}): UserProfile => ({ id, data: { role: 'user', ...data } });
+const user = (id: string, data: UserProfile['data'] = {}): UserProfile => ({ id, data: { role: 'user', isActive: true, ...data } });
 
 describe('planLeadershipUpdates', () => {
   it('asigna el cargo como principal, con rol admin y privilegio de anciano, y conserva las demás funciones', () => {
@@ -51,6 +51,13 @@ describe('planLeadershipUpdates', () => {
 
     expect(update.servicePosition).toEqual(FieldValue.delete());
     expect(update.serviceAssignments).toEqual(FieldValue.delete());
+  });
+
+  it('retira el cargo también a un titular inactivo, pero no se lo asigna', () => {
+    const ana = user('ana', { role: 'admin', isActive: false, servicePosition: 'coordinador' });
+
+    expect(planLeadershipUpdates([ana, user('leo')], { coordinador: 'leo' }).map(({ id }) => id)).toEqual(['ana', 'leo']);
+    expect(() => planLeadershipUpdates([ana], { coordinador: 'ana' })).toThrow('usuario activo');
   });
 
   it('intercambia los dos cargos en una sola operación', () => {

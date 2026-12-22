@@ -48,8 +48,12 @@ export function getServiceAssignments(data: DocumentData): ServiceAssignment[] {
   return assignments.some((item) => assignmentKey(item) === assignmentKey(legacy)) ? assignments : [...assignments, legacy];
 }
 
-export function getLeadershipPosition(data: DocumentData): LeadershipPosition | undefined {
-  return getServiceAssignments(data).map(({ position }) => position).find(isLeadership);
+/** Coordinador y secretario no pueden dejar de ser administradores mientras tengan el cargo. */
+export function assertRoleAllowsLeadership(data: DocumentData, role: string): void {
+  const position = getServiceAssignments(data).map((item) => item.position).find(isLeadership);
+  if (position && role !== 'admin') {
+    throw new LeadershipConflict(`${LEADERSHIP_LABELS[position]} requiere el rol admin. Asigna antes el cargo a otra persona.`);
+  }
 }
 
 export function findLeader(users: UserProfile[], position: LeadershipPosition): UserProfile | undefined {
@@ -81,22 +85,23 @@ function buildUserUpdate(assignments: ServiceAssignment[]): UpdateData<DocumentD
 
 /**
  * Calcula qué perfiles cambian para que cada cargo quede en una sola persona.
- * Quien lo deja conserva su rol y sus demás funciones, como en OMP.
+ * Quien lo deja conserva su rol y sus demás funciones, como en OMP. Recibe
+ * también a los inactivos: si conservaran el cargo, al reactivarlos habría dos.
  */
 export function planLeadershipUpdates(
-  activeUsers: UserProfile[],
+  users: UserProfile[],
   changes: LeadershipChanges,
 ): { id: string; update: UpdateData<DocumentData> }[] {
   const positions = (Object.keys(LEADERSHIP_LABELS) as LeadershipPosition[]).filter((position) => changes[position] !== undefined);
 
   for (const position of positions) {
     const uid = changes[position];
-    if (uid && !activeUsers.some(({ id }) => id === uid)) {
+    if (uid && !users.some(({ id, data }) => id === uid && data.isActive === true)) {
       throw new LeadershipConflict(`${LEADERSHIP_LABELS[position]}: elige un usuario activo de esta congregación.`);
     }
   }
 
-  return activeUsers.flatMap(({ id, data }) => {
+  return users.flatMap(({ id, data }) => {
     const current = getServiceAssignments(data);
     const gained = positions.filter((position) => changes[position] === id);
     const isHeld = (position: string) => current.some((item) => item.position === position);
