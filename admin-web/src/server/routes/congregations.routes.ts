@@ -5,6 +5,7 @@ import { db, adminAuth } from '../firebaseAdmin';
 import { FieldValue } from 'firebase-admin/firestore';
 import { checkAndAutoDeactivate } from './system.routes';
 import { BILLING_PLANS, type BillingPlanKey, isBillingPlanKey, PLAN_LABELS, PLAN_USER_LIMITS, PLAN_PRICES_MXN } from '../../shared/contracts/billing';
+import { BILLING_MODES, isBillingMode, resolveBillingMode } from '../../shared/contracts/billingMode';
 import { resolvePlanKey } from '../utils/planLegacy';
 import { parseOrRespond } from '../utils/validate';
 import { congregationIdParamSchema, activityQuerySchema, lifecycleBodySchema, deleteCongregationBodySchema } from '../schemas/congregationDetail.schemas';
@@ -670,7 +671,7 @@ router.get('/:id/overview', requireOwner, async (req, res) => {
           occupancyPct: Math.min(100, Math.round((activeUsersCount / limit) * 100)),
         },
         billing: {
-          billingMode: cong.billing?.billingMode ?? 'disabled',
+          billingMode: resolveBillingMode(cong.billing?.billingMode),
           status: cong.billing?.status ?? 'none',
         },
         usersByRole,
@@ -716,8 +717,8 @@ router.patch('/:id/billing', requireOwner, async (req, res) => {
     } = req.body;
     const planKey: BillingPlanKey | undefined = req.body.planKey;
 
-    if (!billingMode) {
-      return res.status(400).json({ error: 'El billingMode es requerido.' });
+    if (!isBillingMode(billingMode)) {
+      return res.status(400).json({ error: `Modo de facturación inválido. Opciones: ${BILLING_MODES.join(', ')}` });
     }
     if (planKey !== undefined && !isBillingPlanKey(planKey)) {
       return res.status(400).json({ error: `Plan inválido. Opciones: ${BILLING_PLANS.join(', ')}` });

@@ -4,9 +4,16 @@ import { ERROR_MESSAGES } from '../../constants/messages';
 import { getCongregationStripeIds } from '../../services/congregations.service';
 import type { BillingPlanKey, Congregation, StripeIds } from '../../types/congregation.types';
 import { BILLING_PLANS, planDisplayLabel } from '../../types/congregation.types';
+import { BILLING_MODES, resolveBillingMode, type BillingMode } from '../../../shared/contracts/billingMode';
 import { Button } from '../ui/Button';
 import { Input } from '../ui/Input';
 import { Select } from '../ui/Select';
+
+const BILLING_MODE_LABELS: Record<BillingMode, string> = {
+  paid: 'Con cobro automático (Stripe)',
+  free: 'Exenta (gratis o pago fuera de Stripe)',
+  disabled: 'Facturación desactivada',
+};
 
 interface CongregationBillingModalProps {
   congregation: Congregation | null;
@@ -25,7 +32,7 @@ export function CongregationBillingModal({
   onClose,
   onSave,
 }: CongregationBillingModalProps) {
-  const [billingMode, setBillingMode] = useState<'paid' | 'free' | 'manual' | 'disabled'>('disabled');
+  const [billingMode, setBillingMode] = useState<BillingMode>('disabled');
   const [status, setStatus] = useState('none');
   const [planKey, setPlanKey] = useState<BillingPlanKey>('omp_80');
   const [exemptReason, setExemptReason] = useState('');
@@ -37,7 +44,7 @@ export function CongregationBillingModal({
   useEffect(() => {
     if (congregation && isOpen) {
       const b = congregation.billing;
-      setBillingMode(b?.billingMode || 'disabled');
+      setBillingMode(resolveBillingMode(b?.billingMode));
       setStatus(b?.status || 'none');
       setPlanKey(b?.planKey || 'omp_80');
       setExemptReason(b?.exemptReason || '');
@@ -101,13 +108,8 @@ export function CongregationBillingModal({
                 id="billingMode"
                 label="Modo de Facturación *"
                 value={billingMode}
-                onChange={(e) => setBillingMode(e.target.value as any)}
-                options={[
-                  { label: 'Con cobro automático (Stripe)', value: 'paid' },
-                  { label: 'Pago manual', value: 'manual' },
-                  { label: 'Gratis / Exenta', value: 'free' },
-                  { label: 'Facturación desactivada', value: 'disabled' },
-                ]}
+                onChange={(e) => setBillingMode(e.target.value as BillingMode)}
+                options={BILLING_MODES.map((mode) => ({ label: BILLING_MODE_LABELS[mode], value: mode }))}
               />
 
               <Select
@@ -133,14 +135,14 @@ export function CongregationBillingModal({
                 options={BILLING_PLANS.map((key) => ({ label: planDisplayLabel(key), value: key }))}
               />
 
-              {(billingMode === 'free' || billingMode === 'manual') && (
+              {billingMode === 'free' && (
                 <>
                   <Input
                     id="exemptReason"
                     label="Motivo de la exención / Notas"
                     value={exemptReason}
                     onChange={(e) => setExemptReason(e.target.value)}
-                    placeholder="Ej. Promoción especial, trato manual..."
+                    placeholder="Ej. Promoción especial, pago por transferencia..."
                   />
                   <Input
                     id="exemptUntil"
