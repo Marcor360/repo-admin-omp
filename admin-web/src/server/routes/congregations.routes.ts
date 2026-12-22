@@ -13,6 +13,7 @@ import { getCurrentMonthId } from '../utils/monthId';
 import { writeAuditLog } from '../utils/auditLog';
 import { type LifecycleStatus, deriveLifecycleStatus, isTransitionAllowed } from '../domain/lifecycle';
 import { getStripe } from '../utils/stripeClient';
+import { deleteProfileForGood } from '../utils/userDeletion';
 
 const router = Router();
 router.use(invalidateAdminReadsAfterMutation);
@@ -1118,7 +1119,7 @@ router.delete('/:id', requireOwner, async (req, res) => {
       } catch (_) {}
 
       // 3c. Eliminar documento de Firestore del usuario
-      await userDoc.ref.delete();
+      await deleteProfileForGood(userDoc.ref, userDoc.data());
     });
     await Promise.all(userDeletions);
 

@@ -4,11 +4,12 @@ import { Button } from '../ui/Button';
 interface DeleteUserDialogProps {
   user: { id?: string; uid?: string; displayName?: string; email?: string } | null;
   loading: boolean;
+  error: string;
   onConfirm: () => Promise<void>;
   onCancel: () => void;
 }
 
-export function DeleteUserDialog({ user, loading, onConfirm, onCancel }: DeleteUserDialogProps) {
+export function DeleteUserDialog({ user, loading, error, onConfirm, onCancel }: DeleteUserDialogProps) {
   useEscapeKey(onCancel, user !== null);
 
   if (!user) return null;
@@ -33,6 +34,7 @@ export function DeleteUserDialog({ user, loading, onConfirm, onCancel }: DeleteU
           <p className="form-error">
             Esta acción eliminará su documento en Firestore y su cuenta de autenticación. No se puede deshacer.
           </p>
+          {error && <p className="form-error" role="alert">{error}</p>}
         </div>
         <div className="modal-footer">
           <Button type="button" variant="secondary" onClick={onCancel} disabled={loading}>
