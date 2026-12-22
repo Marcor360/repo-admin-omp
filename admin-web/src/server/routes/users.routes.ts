@@ -1,8 +1,8 @@
 import { PLAN_USER_LIMITS } from '../../shared/contracts/billing';
-import { getLeadershipPosition, LEADERSHIP_LABELS } from '../domain/leadership';
 import { normalizeLegacyPlanKey } from '../utils/planLegacy';
 import { invalidateAdminReadsAfterMutation } from '../utils/adminReadCaches';
 import { Router } from 'express';
+import { getLeadershipPosition, LEADERSHIP_LABELS } from '../domain/leadership';
 import { requireOwner } from '../middleware/requireOwner';
 import { db, adminAuth } from '../firebaseAdmin';
 import { FieldValue, FieldPath } from 'firebase-admin/firestore';
