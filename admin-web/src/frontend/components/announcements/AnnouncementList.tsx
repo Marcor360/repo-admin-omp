@@ -10,6 +10,14 @@ interface AnnouncementListProps {
   onDelete: (id: string) => void;
 }
 
+function scopeLabel({ scope, congregationIds = [] }: SystemAnnouncement): string {
+  if (scope === 'global') return 'Todas las congregaciones';
+  if (scope === 'congregation') {
+    return congregationIds.length === 1 ? '1 congregación' : `${congregationIds.length} congregaciones`;
+  }
+  return 'Sin alcance: no visible en OMP';
+}
+
 const TYPE_BADGE: Record<string, { tone: 'info' | 'success' | 'warning' | 'danger'; label: string }> = {
   info: { tone: 'info', label: 'Info' },
   success: { tone: 'success', label: 'Éxito' },
@@ -59,6 +67,7 @@ export function AnnouncementList({ announcements, onEdit, onDelete }: Announceme
                     <span className="text-muted-sm announcement-target">
                       {a.target === 'all' ? 'App & Web' : a.target}
                     </span>
+                    <span className="text-muted-sm">{scopeLabel(a)}</span>
                   </div>
                 </td>
                 <td data-label="Estado">

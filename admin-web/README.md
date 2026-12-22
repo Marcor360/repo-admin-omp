@@ -242,6 +242,21 @@ npm run migrate:lifecycle-status              # dry-run
 npm run migrate:lifecycle-status -- --apply
 ```
 
+## Alcance de los avisos
+
+OMP descarta todo aviso de `systemAnnouncements` sin `scope` igual a `global` o
+`congregation`. La API lo exige al crear y, para `congregation`, pide al menos un
+id en `congregationIds`. Los avisos anteriores no tienen `scope`; se completan
+como `global` con:
+
+```bash
+npm run migrate:announcement-scope              # dry-run
+npm run migrate:announcement-scope -- --apply
+```
+
+El dry-run indica qué avisos empezarán a mostrarse en OMP. Desactiva antes en el
+panel los que ya no correspondan.
+
 ## Borrado de congregación — variables de Stripe
 
 `DELETE /api/congregations/:id` exige `{ confirmName }` en el body (debe

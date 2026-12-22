@@ -2,6 +2,7 @@ import type { Timestamp } from 'firebase/firestore';
 
 export type AnnouncementType = 'info' | 'success' | 'warning' | 'maintenance';
 export type AnnouncementTarget = 'all' | 'app' | 'web';
+export type AnnouncementScope = 'global' | 'congregation';
 
 export interface SystemAnnouncement {
   id: string;
@@ -10,6 +11,9 @@ export interface SystemAnnouncement {
   type: AnnouncementType;
   active: boolean;
   target: AnnouncementTarget;
+  /** Ausente en avisos antiguos sin migrar: OMP no los muestra. */
+  scope?: AnnouncementScope;
+  congregationIds?: string[];
   showOnce: boolean;
   priority: number;
   startsAt: Timestamp;
@@ -25,6 +29,8 @@ export interface CreateAnnouncementPayload {
   type: AnnouncementType;
   active: boolean;
   target: AnnouncementTarget;
+  scope: AnnouncementScope;
+  congregationIds: string[];
   showOnce: boolean;
   priority: number;
   startsAt: string; // ISO string for form handling
