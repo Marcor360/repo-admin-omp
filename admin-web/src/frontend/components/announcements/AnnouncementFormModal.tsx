@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
 import { VALIDATION_MESSAGES } from '../../constants/messages';
 import { useEscapeKey } from '../../hooks/useEscapeKey';
-import type { AnnouncementTarget, AnnouncementType, CreateAnnouncementPayload, SystemAnnouncement, UpdateAnnouncementPayload } from '../../types/announcement.types';
+import type { AnnouncementScope, AnnouncementTarget, AnnouncementType, CreateAnnouncementPayload, SystemAnnouncement, UpdateAnnouncementPayload } from '../../types/announcement.types';
 import { Button } from '../ui/Button';
 import { Input } from '../ui/Input';
 import { Select } from '../ui/Select';
+import { AnnouncementAudienceField } from './AnnouncementAudienceField';
 
 interface AnnouncementFormModalProps {
   announcement: SystemAnnouncement | null;
@@ -36,6 +37,8 @@ export function AnnouncementFormModal({
   const [message, setMessage] = useState('');
   const [type, setType] = useState<AnnouncementType>('info');
   const [target, setTarget] = useState<AnnouncementTarget>('all');
+  const [scope, setScope] = useState<AnnouncementScope>('global');
+  const [congregationIds, setCongregationIds] = useState<string[]>([]);
   const [startsAt, setStartsAt] = useState('');
   const [endsAt, setEndsAt] = useState('');
   const [showOnce, setShowOnce] = useState(true);
@@ -50,6 +53,8 @@ export function AnnouncementFormModal({
         setMessage(announcement.message);
         setType(announcement.type);
         setTarget(announcement.target);
+        setScope(announcement.scope ?? 'global');
+        setCongregationIds(announcement.congregationIds ?? []);
         setStartsAt(toLocalISOString(announcement.startsAt));
         setEndsAt(toLocalISOString(announcement.endsAt));
         setShowOnce(announcement.showOnce);
@@ -60,6 +65,8 @@ export function AnnouncementFormModal({
         setMessage('');
         setType('info');
         setTarget('all');
+        setScope('global');
+        setCongregationIds([]);
         setStartsAt(toLocalISOString(new Date()));
         setEndsAt('');
         setShowOnce(true);
@@ -83,6 +90,11 @@ export function AnnouncementFormModal({
       return;
     }
 
+    if (scope === 'congregation' && congregationIds.length === 0) {
+      setValidationError(VALIDATION_MESSAGES.announcementCongregations);
+      return;
+    }
+
     if (endsAt && new Date(endsAt) <= new Date(startsAt)) {
       setValidationError(VALIDATION_MESSAGES.announcementEndDate);
       return;
@@ -99,6 +111,8 @@ export function AnnouncementFormModal({
       message: message.trim(),
       type,
       target,
+      scope,
+      congregationIds: scope === 'congregation' ? congregationIds : [],
       active,
       showOnce,
       priority: parsedPriority,
@@ -170,6 +184,13 @@ export function AnnouncementFormModal({
                 ]}
               />
             </div>
+
+            <AnnouncementAudienceField
+              scope={scope}
+              congregationIds={congregationIds}
+              onScopeChange={setScope}
+              onCongregationIdsChange={setCongregationIds}
+            />
 
             <div className="form-grid">
               <Input

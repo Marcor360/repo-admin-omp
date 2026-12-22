@@ -18,6 +18,7 @@ RUN npm ci --omit=dev
 
 COPY --from=builder /app/dist ./dist
 COPY --from=builder /app/src/server ./src/server
+COPY --from=builder /app/src/shared ./src/shared
 COPY --from=builder /app/tsconfig.json ./
 
 # Keep the production runtime aligned with the tested project dependency.

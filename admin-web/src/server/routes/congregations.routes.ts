@@ -2,20 +2,51 @@ import { Router } from 'express';
 import ExcelJS from 'exceljs';
 import { requireOwner } from '../middleware/requireOwner';
 import { db, adminAuth } from '../firebaseAdmin';
-import { FieldValue } from 'firebase-admin/firestore';
-import { checkAndAutoDeactivate } from './system.routes';
+import { FieldValue, Timestamp } from 'firebase-admin/firestore';
+import { getActiveMaintenance } from '../domain/maintenance';
 import { BILLING_PLANS, type BillingPlanKey, isBillingPlanKey, PLAN_LABELS, PLAN_USER_LIMITS, PLAN_PRICES_MXN } from '../../shared/contracts/billing';
+import { BILLING_MODES, isBillingMode, resolveBillingMode } from '../../shared/contracts/billingMode';
 import { resolvePlanKey } from '../utils/planLegacy';
+import { deleteProfileForGood } from '../utils/userDeletion';
 import { parseOrRespond } from '../utils/validate';
-import { congregationIdParamSchema, activityQuerySchema, lifecycleBodySchema, deleteCongregationBodySchema } from '../schemas/congregationDetail.schemas';
+import { congregationIdParamSchema, activityQuerySchema, lifecycleBodySchema, deleteCongregationBodySchema, leadershipBodySchema } from '../schemas/congregationDetail.schemas';
 import { congregationsCache, invalidateAdminReadsAfterMutation, overviewCache } from '../utils/adminReadCaches';
+import { findLeader, LeadershipConflict, planLeadershipUpdates, type UserProfile } from '../domain/leadership';
 import { getCurrentMonthId } from '../utils/monthId';
 import { writeAuditLog } from '../utils/auditLog';
 import { type LifecycleStatus, deriveLifecycleStatus, isTransitionAllowed } from '../domain/lifecycle';
+import { buildBillingExemption } from '../domain/billingExemption';
 import { getStripe } from '../utils/stripeClient';
+import { cancelSubscriptionIfLive, readStripeIds } from '../utils/congregationStripe';
 
 const router = Router();
 router.use(invalidateAdminReadsAfterMutation);
+
+interface Leaders {
+  secretary?: UserProfile;
+  coordinator?: UserProfile;
+}
+
+/** OMP exige rol admin para ambos cargos, así que basta con leer a los administradores activos. */
+async function loadLeaders(database: FirebaseFirestore.Firestore, congregationId: string): Promise<Leaders> {
+  const snapshot = await database.collection('users')
+    .where('congregationId', '==', congregationId)
+    .where('isActive', '==', true)
+    .where('role', '==', 'admin')
+    .select('displayName', 'name', 'email', 'department', 'servicePosition', 'serviceDepartment', 'serviceAssignments')
+    .get();
+  const admins = snapshot.docs.map((doc) => ({ id: doc.id, data: doc.data() }));
+  return { secretary: findLeader(admins, 'secretario'), coordinator: findLeader(admins, 'coordinador') };
+}
+
+function toLeadership({ secretary, coordinator }: Leaders) {
+  return { secretaryUserId: secretary?.id ?? null, coordinatorUserId: coordinator?.id ?? null };
+}
+
+function getLeaderName(leader?: UserProfile): string {
+  if (!leader) return 'Sin asignar';
+  return leader.data.displayName || leader.data.name || leader.data.email || 'Sin nombre';
+}
 
 // GET /api/congregations
 router.get('/', requireOwner, async (req, res) => {
@@ -28,27 +59,19 @@ router.get('/', requireOwner, async (req, res) => {
         const id = doc.id;
         const data = doc.data();
       
-        const secretaryId = data.leadership?.secretaryUserId;
-        const coordinatorId = data.leadership?.coordinatorUserId;
-
         const [
           totalActiveSnap,
           systemActiveSnap,
           totalInactiveSnap,
           systemInactiveSnap,
-          secretaryDoc,
-          coordinatorDoc
+          leaders
         ] = await Promise.all([
           db!.collection('users').where('congregationId', '==', id).where('isActive', '==', true).count().get(),
           db!.collection('users').where('congregationId', '==', id).where('isActive', '==', true).where('isSystemUser', '==', true).count().get(),
           db!.collection('users').where('congregationId', '==', id).where('isActive', '==', false).count().get(),
           db!.collection('users').where('congregationId', '==', id).where('isActive', '==', false).where('isSystemUser', '==', true).count().get(),
-          secretaryId ? db!.collection('users').doc(secretaryId).get() : Promise.resolve(null),
-          coordinatorId ? db!.collection('users').doc(coordinatorId).get() : Promise.resolve(null)
+          loadLeaders(database, id)
         ]);
-
-        const secData = secretaryDoc?.data();
-        const coordData = coordinatorDoc?.data();
 
         return {
           id,
@@ -59,8 +82,9 @@ router.get('/', requireOwner, async (req, res) => {
           lifecycleStatus: deriveLifecycleStatus(data),
           activeUsersCount: totalActiveSnap.data().count - systemActiveSnap.data().count,
           inactiveUsersCount: totalInactiveSnap.data().count - systemInactiveSnap.data().count,
-          secretaryName: secData ? (secData.displayName || secData.name || secData.email || 'Sin nombre') : 'Sin asignar',
-          coordinatorName: coordData ? (coordData.displayName || coordData.name || coordData.email || 'Sin nombre') : 'Sin asignar'
+          leadership: toLeadership(leaders),
+          secretaryName: getLeaderName(leaders.secretary),
+          coordinatorName: getLeaderName(leaders.coordinator)
         };
       });
 
@@ -82,6 +106,7 @@ router.get('/:id', requireOwner, async (req, res) => {
       return res.status(404).json({ error: 'Congregation not found' });
     }
     const data = doc.data() as any;
+    const leaders = await loadLeaders(db, doc.id);
     res.json({
       id: doc.id,
       ...data,
@@ -89,6 +114,7 @@ router.get('/:id', requireOwner, async (req, res) => {
       nameKey: data.nameKey || data.code || '',
       planKey: resolvePlanKey(data),
       lifecycleStatus: deriveLifecycleStatus(data),
+      leadership: toLeadership(leaders),
     });
   } catch (error) {
     res.status(500).json({ error: 'Error fetching congregation' });
@@ -357,13 +383,11 @@ router.get('/:id/access-check', async (req, res) => {
 
     const congregationId = req.params.id as string;
 
-    // 1. Verificar si hay mantenimiento de sistema global activo (auto-desactivar si venció)
-    if (db) await checkAndAutoDeactivate(db);
-    const maintenanceDoc = await db.collection('settings').doc('maintenance').get();
-    if (maintenanceDoc.exists && maintenanceDoc.data()?.active === true) {
-      const expiresAt: number = maintenanceDoc.data()?.expiresAt || 0;
-      const msLeft = Math.max(0, expiresAt - Date.now());
-      const hLeft = Math.ceil(msLeft / 3600000);
+    // 1. Verificar si hay mantenimiento de sistema global activo
+    const maintenance = await getActiveMaintenance(db);
+    if (maintenance) {
+      const { expiresAt } = maintenance;
+      const hLeft = Math.ceil((expiresAt - Date.now()) / 3600000);
       return res.status(503).json({
         allowed: false,
         systemMaintenance: true,
@@ -413,45 +437,50 @@ router.get('/:id/access-check', async (req, res) => {
 });
 
 
-// PATCH /api/congregations/:id/leadership
+// PATCH /api/congregations/:id/leadership — Asigna los cargos en el perfil de
+// cada usuario, que es donde los lee OMP. Sus triggers recalculan después los
+// permisos derivados y el organigrama.
 router.patch('/:id/leadership', requireOwner, async (req, res) => {
+  const params = parseOrRespond(congregationIdParamSchema, req.params, res);
+  if (!params) return;
+  const body = parseOrRespond(leadershipBodySchema, req.body, res);
+  if (!body) return;
+  if (!db) return res.status(500).json({ error: 'Firebase Admin no configurado.' });
+
   try {
-    if (!db) return res.status(500).json({ error: 'Firebase Admin no configurado.' });
-    const { secretaryUserId, coordinatorUserId } = req.body;
-    
-    // Validaciones basicas
-    const usersToVerify = [];
-    if (secretaryUserId) usersToVerify.push(secretaryUserId);
-    if (coordinatorUserId) usersToVerify.push(coordinatorUserId);
+    const database = db;
+    const users = database.collection('users');
+    const congregationRef = database.collection('congregations').doc(params.id);
+    const stamp = { updatedAt: FieldValue.serverTimestamp(), updatedBy: req.userEmail ?? 'superadmin' };
 
-    for (const uid of usersToVerify) {
-      const userDoc = await db.collection('users').doc(uid).get();
-      if (!userDoc.exists) {
-        return res.status(400).json({ error: `User ${uid} not found` });
-      }
-      const userData = userDoc.data();
-      if (userData?.congregationId !== req.params.id) {
-        return res.status(400).json({ error: `User ${uid} does not belong to this congregation` });
-      }
-      if (userData?.isActive === false) {
-        return res.status(400).json({ error: `User ${uid} is not active` });
-      }
-    }
+    const changedUserIds = await database.runTransaction(async (transaction) => {
+      const [congregation, members] = await Promise.all([
+        transaction.get(congregationRef),
+        transaction.get(users.where('congregationId', '==', params.id)),
+      ]);
+      if (!congregation.exists) throw new LeadershipConflict('La congregación ya no existe.');
 
-    const updates = {
-      'leadership.secretaryUserId': secretaryUserId === null ? null : secretaryUserId || undefined,
-      'leadership.coordinatorUserId': coordinatorUserId === null ? null : coordinatorUserId || undefined,
-      updatedAt: FieldValue.serverTimestamp(),
-      updatedBy: req.userEmail
-    };
+      const updates = planLeadershipUpdates(
+        members.docs.map((doc) => ({ id: doc.id, data: doc.data() })),
+        { secretario: body.secretaryUserId, coordinador: body.coordinatorUserId },
+      );
+      updates.forEach(({ id, update }) => transaction.update(users.doc(id), { ...update, ...stamp }));
+      // `leadership` era una copia propia del panel que OMP nunca leyó.
+      transaction.update(congregationRef, { leadership: FieldValue.delete(), ...stamp });
+      return updates.map(({ id }) => id);
+    });
 
-    // Filtrar undefined
-    Object.keys(updates).forEach(key => updates[key as keyof typeof updates] === undefined && delete updates[key as keyof typeof updates]);
-
-    await db.collection('congregations').doc(req.params.id as string).update(updates);
+    await writeAuditLog({
+      actor: req.userEmail ?? 'superadmin',
+      action: 'leadership_change',
+      target: params.id,
+      metadata: { ...body, changedUserIds },
+    });
     res.json({ success: true });
   } catch (error) {
-    res.status(500).json({ error: 'Error updating leadership' });
+    if (error instanceof LeadershipConflict) return res.status(409).json({ error: error.message });
+    console.error('Error actualizando coordinador y secretario:', error);
+    res.status(500).json({ error: 'No se pudieron actualizar el coordinador y el secretario.' });
   }
 });
 
@@ -669,7 +698,7 @@ router.get('/:id/overview', requireOwner, async (req, res) => {
           occupancyPct: Math.min(100, Math.round((activeUsersCount / limit) * 100)),
         },
         billing: {
-          billingMode: cong.billing?.billingMode ?? 'disabled',
+          billingMode: resolveBillingMode(cong.billing?.billingMode),
           status: cong.billing?.status ?? 'none',
         },
         usersByRole,
@@ -690,6 +719,20 @@ router.get('/:id/overview', requireOwner, async (req, res) => {
   }
 });
 
+// GET /api/congregations/:id/billing/stripe  — Identificadores de Stripe (solo lectura)
+router.get('/:id/billing/stripe', requireOwner, async (req, res) => {
+  try {
+    if (!db) return res.status(500).json({ error: 'Firebase Admin no configurado.' });
+    const congregationRef = db.collection('congregations').doc(req.params.id as string);
+    const congregation = (await congregationRef.get()).data();
+    if (!congregation) return res.status(404).json({ error: 'Congregación no encontrada.' });
+    res.json(await readStripeIds(congregationRef, congregation));
+  } catch (error) {
+    console.error('Error leyendo los datos de Stripe:', error);
+    res.status(500).json({ error: 'Error leyendo los datos de Stripe.' });
+  }
+});
+
 // PATCH /api/congregations/:id/billing
 router.patch('/:id/billing', requireOwner, async (req, res) => {
   try {
@@ -697,19 +740,29 @@ router.patch('/:id/billing', requireOwner, async (req, res) => {
     
     const {
       billingMode, status,
-      exemptReason, exemptUntil,
-      stripeCustomerId, stripeSubscriptionId, stripePriceId
+      exemptReason, exemptUntil
     } = req.body;
     const planKey: BillingPlanKey | undefined = req.body.planKey;
 
-    if (!billingMode) {
-      return res.status(400).json({ error: 'El billingMode es requerido.' });
+    if (!isBillingMode(billingMode)) {
+      return res.status(400).json({ error: `Modo de facturación inválido. Opciones: ${BILLING_MODES.join(', ')}` });
     }
     if (planKey !== undefined && !isBillingPlanKey(planKey)) {
       return res.status(400).json({ error: `Plan inválido. Opciones: ${BILLING_PLANS.join(', ')}` });
     }
 
+    const exemptUntilDate = exemptUntil ? new Date(exemptUntil) : null;
+    if (exemptUntilDate && Number.isNaN(exemptUntilDate.getTime())) {
+      return res.status(400).json({ error: 'La fecha de vencimiento de la exención no es válida.' });
+    }
+    const expiresAt = exemptUntilDate && Timestamp.fromDate(exemptUntilDate);
+
     const updates: Record<string, unknown> = {
+      billingExemption: buildBillingExemption(billingMode, {
+        reason: exemptReason || null,
+        expiresAt,
+        grantedBy: req.userEmail ?? null,
+      }),
       'billing.billingMode': billingMode,
       'billing.status': status || 'none',
       'billing.updatedAt': FieldValue.serverTimestamp(),
@@ -724,20 +777,7 @@ router.patch('/:id/billing', requireOwner, async (req, res) => {
     }
 
     if (exemptReason !== undefined) updates['billing.exemptReason'] = exemptReason;
-    
-    if (exemptUntil !== undefined) {
-      if (exemptUntil === null) {
-        updates['billing.exemptUntil'] = null;
-      } else {
-        updates['billing.exemptUntil'] = FieldValue.serverTimestamp(); // Simplificación para la BD real, o usar Timestamp
-        // Como viene del cliente, es mejor usar la fecha parseada
-        updates['billing.exemptUntil'] = new Date(exemptUntil);
-      }
-    }
-
-    if (stripeCustomerId !== undefined) updates['billing.stripeCustomerId'] = stripeCustomerId;
-    if (stripeSubscriptionId !== undefined) updates['billing.stripeSubscriptionId'] = stripeSubscriptionId;
-    if (stripePriceId !== undefined) updates['billing.stripePriceId'] = stripePriceId;
+    if (exemptUntil !== undefined) updates['billing.exemptUntil'] = expiresAt;
 
     await db.collection('congregations').doc(req.params.id as string).update(updates);
     
@@ -1046,7 +1086,7 @@ router.delete('/:id', requireOwner, async (req, res) => {
     }
 
     // 3. Suscripción de Stripe viva: cancelar antes de borrar, o abortar.
-    stripeSubscriptionId = (congData.billing?.stripeSubscriptionId as string | undefined) ?? null;
+    stripeSubscriptionId = (await readStripeIds(congDoc.ref, congData)).subscriptionId;
     if (stripeSubscriptionId && !dryRun) {
       const stripe = getStripe();
       if (!stripe) {
@@ -1055,7 +1095,7 @@ router.delete('/:id', requireOwner, async (req, res) => {
         });
       }
       try {
-        await stripe.subscriptions.cancel(stripeSubscriptionId);
+        await cancelSubscriptionIfLive(stripe, stripeSubscriptionId);
       } catch (stripeError) {
         console.error('Error cancelando suscripción de Stripe:', stripeError);
         return res.status(409).json({
@@ -1118,7 +1158,7 @@ router.delete('/:id', requireOwner, async (req, res) => {
       } catch (_) {}
 
       // 3c. Eliminar documento de Firestore del usuario
-      await userDoc.ref.delete();
+      await deleteProfileForGood(userDoc.ref, userDoc.data());
     });
     await Promise.all(userDeletions);
 

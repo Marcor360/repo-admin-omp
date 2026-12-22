@@ -7,3 +7,4 @@ serviceAccountKey.json
 *serviceAccount*.json
 .DS_Store
 .vite
+firestore-debug.log

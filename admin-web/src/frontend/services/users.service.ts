@@ -10,7 +10,6 @@ function sortUsersByDisplayName(users: AppUser[]): AppUser[] {
 export async function getUsersByCongregation(
   congregationId: string,
   filter: UserFilter = 'all',
-  maxResults = 200,
 ): Promise<AppUser[]> {
   const url = new URL(`/api/congregations/${congregationId}/users`, window.location.origin);
   if (filter === 'active' || filter === 'inactive') {
@@ -23,22 +22,31 @@ export async function getUsersByCongregation(
     url.searchParams.append('role', 'user');
   }
 
-  const res = await apiFetch(url.toString());
-  if (!res.ok) throw new Error(ERROR_MESSAGES.loadUsers);
-  const data: { users: AppUser[]; nextCursor: string | null } = await res.json();
-  return sortUsersByDisplayName(data.users).slice(0, maxResults);
+  const users: AppUser[] = [];
+  let cursor: string | null = null;
+
+  do {
+    if (cursor) url.searchParams.set('cursor', cursor);
+    const res = await apiFetch(url.toString());
+    if (!res.ok) throw new Error(ERROR_MESSAGES.loadUsers);
+    const page: { users: AppUser[]; nextCursor: string | null } = await res.json();
+    users.push(...page.users);
+    cursor = page.nextCursor;
+  } while (cursor);
+
+  return sortUsersByDisplayName(users);
 }
 
 export async function getActiveUsersByCongregation(congregationId: string): Promise<AppUser[]> {
-  return getUsersByCongregation(congregationId, 'active', 300);
+  return getUsersByCongregation(congregationId, 'active');
 }
 
 export async function getAdminsByCongregation(congregationId: string): Promise<AppUser[]> {
-  return getUsersByCongregation(congregationId, 'admins', 300);
+  return getUsersByCongregation(congregationId, 'admins');
 }
 
 export async function getSupervisorsByCongregation(congregationId: string): Promise<AppUser[]> {
-  return getUsersByCongregation(congregationId, 'supervisors', 300);
+  return getUsersByCongregation(congregationId, 'supervisors');
 }
 
 export async function getUserById(_uid: string): Promise<AppUser | null> {

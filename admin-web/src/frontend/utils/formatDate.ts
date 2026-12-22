@@ -1,23 +1,30 @@
 import type { Timestamp } from 'firebase/firestore';
 
-export function formatDate(value?: Timestamp | Date | null): string {
-  if (!value) return 'Sin fecha';
+type DateValue = Timestamp | Date | null;
 
-  let date: Date;
+function toDate(value?: DateValue): Date | null {
+  if (!value) return null;
+  if (value instanceof Date) return value;
+  if (typeof (value as any).toDate === 'function') return (value as any).toDate();
+  if (typeof (value as any)._seconds === 'number') return new Date((value as any)._seconds * 1000);
+  if (typeof (value as any).seconds === 'number') return new Date((value as any).seconds * 1000);
+  if (typeof value === 'string' || typeof value === 'number') return new Date(value);
+  return null;
+}
 
-  if (value instanceof Date) {
-    date = value;
-  } else if (typeof (value as any).toDate === 'function') {
-    date = (value as any).toDate();
-  } else if (typeof (value as any)._seconds === 'number') {
-    date = new Date((value as any)._seconds * 1000);
-  } else if (typeof (value as any).seconds === 'number') {
-    date = new Date((value as any).seconds * 1000);
-  } else if (typeof value === 'string' || typeof value === 'number') {
-    date = new Date(value);
-  } else {
-    return 'Sin fecha';
-  }
+/** Fecha local en el formato YYYY-MM-DD de <input type="date">. */
+export function toDateInputValue(value?: DateValue): string {
+  return toDate(value)?.toLocaleDateString('en-CA') ?? '';
+}
+
+/** Último instante, en hora local, del día elegido en un <input type="date">. */
+export function endOfDayIso(dateInput: string): string {
+  return new Date(`${dateInput}T23:59:59.999`).toISOString();
+}
+
+export function formatDate(value?: DateValue): string {
+  const date = toDate(value);
+  if (!date) return 'Sin fecha';
 
   return new Intl.DateTimeFormat('es-MX', {
     year: 'numeric',

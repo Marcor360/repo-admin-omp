@@ -24,6 +24,12 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v7
+      - name: Checkout OMP (contrato de planes)
+        uses: actions/checkout@v7
+        with:
+          repository: Marcor360/omp
+          path: omp
+          persist-credentials: false
       - name: Set up Node.js
         uses: actions/setup-node@v7
         with:
@@ -34,3 +40,21 @@ jobs:
         run: npm ci
       - name: Validate
         run: npm run validate
+        env:
+          OMP_PATH: ${{ github.workspace }}/omp
+      - name: Test user capacity with the Firestore emulator
+        run: npm run test:emulator
+
+  production-start:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: admin-web
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+      - name: Build production image
+        run: docker build -t omp-admin-portal .
+      - name: Start server and check responses
+        run: bash scripts/smoke-production.sh omp-admin-portal

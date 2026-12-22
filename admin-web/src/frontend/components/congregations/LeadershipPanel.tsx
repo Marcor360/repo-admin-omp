@@ -47,11 +47,21 @@ export function LeadershipPanel({ congregation, activeUsers, loading = false, on
       return;
     }
 
-    await onSave({
-      secretaryUserId: secretaryUserId || null,
-      coordinatorUserId: coordinatorUserId || null,
-    });
-    setMessage('Liderazgo actualizado correctamente.');
+    if (secretaryUserId && secretaryUserId === coordinatorUserId) {
+      setMessage('Una misma persona no puede ser coordinador y secretario a la vez.');
+      return;
+    }
+
+    // Solo viajan los cargos editados, para no revertir un cambio hecho en OMP mientras tanto.
+    const changes: CongregationLeadership = {};
+    if (secretaryUserId !== (congregation.leadership?.secretaryUserId ?? '')) changes.secretaryUserId = secretaryUserId || null;
+    if (coordinatorUserId !== (congregation.leadership?.coordinatorUserId ?? '')) changes.coordinatorUserId = coordinatorUserId || null;
+    if (Object.keys(changes).length === 0) {
+      setMessage('No hay cambios que guardar.');
+      return;
+    }
+
+    await onSave(changes);
   }
 
   return (
@@ -59,7 +69,10 @@ export function LeadershipPanel({ congregation, activeUsers, loading = false, on
       <div className="section-header compact">
         <div>
           <h2>Liderazgo</h2>
-          <p>Secretario y coordinador se guardan como UID. No se modifica el rol del usuario.</p>
+          <p>
+            Asigna el cargo en OMP: la persona pasa a ser administradora y anciano. Quien lo deja conserva el
+            rol de administrador hasta que lo cambies.
+          </p>
         </div>
       </div>
       <form className="form-grid" onSubmit={handleSubmit}>

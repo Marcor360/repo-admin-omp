@@ -177,12 +177,18 @@ historial hasta que este se limpie. No reutilices una clave expuesta.
 
 Las claves de plan (`omp_80`/`omp_150`/`omp_250`), sus límites de usuarios y sus
 precios en MXN viven en `src/shared/contracts/billing.ts`, copiados
-literalmente de `Marcor360/OMP@v1.31.3` (`src/types/billing.ts`). No los
+literalmente de `Marcor360/OMP@v1.55.0` (`src/types/billing.ts`). No los
 edites a mano sin revisar primero si el principal cambió: el test en
 `src/shared/contracts/__tests__/billing.contract.test.ts` (`npm run test`)
 congela los valores actuales y falla si divergen sin que nadie se haya dado
-cuenta. Tras cada release de OMP que toque `billing.ts`, compara ese archivo
-contra el original y actualiza ambos (constantes y test) a la vez.
+cuenta. Además, CI descarga la rama `main` de OMP y compara el contrato con su
+código real (`billing.omp.test.ts`). Para correr esa prueba en local:
+
+```bash
+OMP_PATH=../../omp npm run test
+```
+
+Sin `OMP_PATH`, esa prueba se omite.
 
 El servidor escribe el plan en `billing.planKey` + `billing.activeUsersLimit`
 + `billing.userLimit` — los mismos campos que usa el flujo real de Stripe
@@ -196,6 +202,15 @@ corrige con:
 ```bash
 npx tsx scripts/migrate-plan-keys.ts        # dry-run: solo reporta
 npm run migrate:plan-keys -- --apply        # escribe y registra en adminAuditLogs
+```
+
+Si quedan cupos retirados (70/80, 120/150, 200/250), OMP y este panel ya los
+interpretan como 100/170/270 al validar. Para actualizar también el valor
+guardado, sin tocar los cupos personalizados:
+
+```bash
+npm run migrate:plan-limits                 # dry-run: solo reporta
+npm run migrate:plan-limits -- --apply      # escribe y registra en adminAuditLogs
 ```
 
 ## Ciclo de vida de la congregación
@@ -227,14 +242,48 @@ npm run migrate:lifecycle-status              # dry-run
 npm run migrate:lifecycle-status -- --apply
 ```
 
+## Alcance de los avisos
+
+OMP descarta todo aviso de `systemAnnouncements` sin `scope` igual a `global` o
+`congregation`. La API lo exige al crear y, para `congregation`, pide al menos un
+id en `congregationIds`. Los avisos anteriores no tienen `scope`; se completan
+como `global` con:
+
+```bash
+npm run migrate:announcement-scope              # dry-run
+npm run migrate:announcement-scope -- --apply
+```
+
+El dry-run indica qué avisos empezarán a mostrarse en OMP. Desactiva antes en el
+panel los que ya no correspondan.
+
+## Mantenimiento del sistema
+
+El panel solo escribe `system/maintenance`, el documento que consultan el
+cliente y las reglas de OMP. No modifica las congregaciones, así que cada una
+conserva su estado. El bloqueo termina a las 5 horas aunque el panel esté
+apagado. Todo usuario autenticado de OMP puede leer ese documento: no guardes
+datos personales en él. Quién lo activó o desactivó queda en `adminAuditLogs`.
+
+Si quedó un mantenimiento abierto con el modelo anterior
+(`settings/maintenance`), ciérralo tras desplegar:
+
+```bash
+npm run migrate:maintenance              # dry-run
+npm run migrate:maintenance -- --apply
+```
+
 ## Borrado de congregación — variables de Stripe
 
 `DELETE /api/congregations/:id` exige `{ confirmName }` en el body (debe
 coincidir exactamente con el `name` de la congregación) y soporta
 `?dryRun=true` para previsualizar el `summary` sin borrar nada.
 
-Si la congregación tiene `billing.stripeSubscriptionId`, el borrado cancela
-esa suscripción **antes** de tocar Firestore. Si Stripe falla o
+El identificador de la suscripción se lee de
+`congregations/{id}/private/billing`, donde lo guarda OMP (y del documento raíz
+solo si la congregación no está migrada). El panel nunca escribe identificadores
+de Stripe. Si la suscripción sigue viva, el borrado la cancela **antes** de
+tocar Firestore. Si Stripe falla o
 `STRIPE_SECRET_KEY` no está configurada, el borrado se aborta con `409` —
 nunca se borra dejando un cobro vivo.
 
@@ -257,6 +306,11 @@ verdaderamente inconsistente posible es: Stripe ya canceló la suscripción
 pero Firestore no se terminó de borrar — en ese caso la congregación queda a
 medio borrar pero sin cobro activo, que es preferible a la inversa. Vuelve a
 llamar al mismo `DELETE` para completarlo.
+
+**Usuarios protegidos:** OMP restaura los perfiles protegidos (como el
+administrador inicial) que se borran. Por eso el borrado de la congregación les
+retira antes la protección, y el borrado individual los rechaza con `409`, igual
+que a los usuarios con participaciones activas.
 
 ## Reglas de Firestore
 

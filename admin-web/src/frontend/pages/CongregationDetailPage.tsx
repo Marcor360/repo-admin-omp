@@ -57,6 +57,7 @@ export function CongregationDetailPage() {
 
   // Delete user state
   const [userToDelete, setUserToDelete] = useState<AppUser | null>(null);
+  const [deleteUserError, setDeleteUserError] = useState('');
   const [deletingUser, setDeletingUser] = useState(false);
 
   async function loadDetail(selectedFilter: UserFilter = filter) {
@@ -184,7 +185,7 @@ export function CongregationDetailPage() {
   async function handleDeleteUser() {
     if (!congregationId || !userToDelete) return;
     setDeletingUser(true);
-    setError('');
+    setDeleteUserError('');
     const userId = userToDelete.uid || userToDelete.id;
     try {
       await deleteUser(congregationId, userId);
@@ -194,7 +195,7 @@ export function CongregationDetailPage() {
       setTimeout(() => setNotice(''), 4000);
       setUserToDelete(null);
     } catch (err: any) {
-      setError(err.message || ERROR_MESSAGES.deleteUser);
+      setDeleteUserError(err.message || ERROR_MESSAGES.deleteUser);
     } finally {
       setDeletingUser(false);
     }
@@ -401,7 +402,8 @@ export function CongregationDetailPage() {
       <DeleteUserDialog
         user={userToDelete}
         loading={deletingUser}
-        onCancel={() => setUserToDelete(null)}
+        error={deleteUserError}
+        onCancel={() => { setUserToDelete(null); setDeleteUserError(''); }}
         onConfirm={handleDeleteUser}
       />
 

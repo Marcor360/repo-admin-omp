@@ -32,6 +32,9 @@ export function useSystemAnnouncements() {
         for (const docSnap of snapshot.docs) {
           const data = docSnap.data() as SystemAnnouncement;
           
+          // El panel no pertenece a ninguna congregación
+          if (data.scope === 'congregation') continue;
+
           // Check dates locally because Firestore limits multiple inequalities
           const startsAt = (data.startsAt as any)?._seconds * 1000 || 0;
           const endsAt = data.endsAt ? (data.endsAt as any)?._seconds * 1000 : null;
