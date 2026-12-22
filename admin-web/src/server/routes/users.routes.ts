@@ -6,6 +6,7 @@ import { Router } from 'express';
 import { requireOwner } from '../middleware/requireOwner';
 import { db, adminAuth } from '../firebaseAdmin';
 import { FieldValue, FieldPath } from 'firebase-admin/firestore';
+import { applyUserActivation, UserUpdateConflict } from '../domain/userActivation';
 import { parseOrRespond } from '../utils/validate';
 import { congregationIdParamSchema, usersQuerySchema } from '../schemas/congregationDetail.schemas';
 
@@ -82,7 +83,7 @@ router.get('/', requireOwner, async (req, res) => {
 // PATCH /api/congregations/:id/users/:userId
 router.patch('/:userId', requireOwner, async (req, res) => {
   try {
-    if (!db) return res.status(500).json({ error: 'Firebase Admin no configurado.' });
+    if (!db || !adminAuth) return res.status(500).json({ error: 'Firebase Admin no configurado.' });
 
     const congregationId = req.params.id as string;
     const userId = req.params.userId as string;
@@ -134,6 +135,7 @@ router.patch('/:userId', requireOwner, async (req, res) => {
       displayName,
       role,
       isActive,
+      status: isActive ? 'active' : 'inactive',
       updatedAt: FieldValue.serverTimestamp(),
       updatedBy: (req as any).userEmail ?? 'superadmin',
     };
@@ -144,9 +146,9 @@ router.patch('/:userId', requireOwner, async (req, res) => {
     if (gender !== undefined) updates.gender = gender || null;
 
     const database = db;
-    const conflict = await database.runTransaction(async transaction => {
+    await applyUserActivation(adminAuth, userId, isActive, () => database.runTransaction(async transaction => {
       const user = await transaction.get(userRef);
-      if (user.get('congregationId') !== congregationId) return 'El usuario ya no pertenece a la congregación.';
+      if (user.get('congregationId') !== congregationId) throw new UserUpdateConflict('El usuario ya no pertenece a la congregación.');
       if (isActive && user.get('isActive') !== true) {
         const congregation = database.collection('congregations').doc(congregationId);
         const lock = congregation.collection('private').doc('activeUserCapacity');
@@ -160,13 +162,13 @@ router.patch('/:userId', requireOwner, async (req, res) => {
           ? Math.max(PLAN_USER_LIMITS.omp_80, currentPlanLimit(Math.floor(stored))) : PLAN_USER_LIMITS[key];
         const query = database.collection('users').where('congregationId', '==', congregationId).where('isActive', '==', true);
         const total = (await transaction.get(query.count())).data().count;
-        if (total >= limit) return `La congregación tiene ${total} usuarios activos y su plan permite ${limit}. No quedan lugares disponibles.`;
+        if (total >= limit) {
+          throw new UserUpdateConflict(`La congregación tiene ${total} usuarios activos y su plan permite ${limit}. No quedan lugares disponibles.`);
+        }
         transaction.set(lock, { updatedAt: FieldValue.serverTimestamp() });
       }
       transaction.update(userRef, updates);
-      return null;
-    });
-    if (conflict) return res.status(409).json({ error: conflict });
+    }));
 
     const updated = await userRef.get();
     const data = updated.data() as any;
@@ -188,6 +190,7 @@ router.patch('/:userId', requireOwner, async (req, res) => {
       updatedAt: data.updatedAt,
     });
   } catch (error) {
+    if (error instanceof UserUpdateConflict) return res.status(409).json({ error: error.message });
     console.error('Error updating user:', error);
     res.status(500).json({ error: 'Error actualizando usuario.' });
   }
