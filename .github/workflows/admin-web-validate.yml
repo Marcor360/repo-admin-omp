@@ -34,3 +34,5 @@ jobs:
         run: npm ci
       - name: Validate
         run: npm run validate
+      - name: Test user capacity with the Firestore emulator
+        run: npm run test:emulator

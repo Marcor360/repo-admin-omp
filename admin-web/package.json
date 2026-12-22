@@ -16,6 +16,7 @@
     "typecheck": "tsc --noEmit",
     "lint": "eslint src",
     "test": "vitest run",
+    "test:emulator": "npx --yes firebase-tools@14 emulators:exec --config firebase.emulator.json --only firestore --project demo-omp \"vitest run emulator\"",
     "validate": "npm run typecheck && npm run lint && npm run test",
     "grant:owner": "tsx scripts/grant-owner.ts",
     "migrate:plan-keys": "tsx scripts/migrate-plan-keys.ts",
