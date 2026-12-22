@@ -5,7 +5,7 @@ import { invalidateAdminReadsAfterMutation } from '../utils/adminReadCaches';
 import { findActiveReferences } from '../utils/userDeletion';
 import { isProtectedUser } from '../../shared/contracts/userProtection';
 import { Router } from 'express';
-import { getLeadershipPosition, LEADERSHIP_LABELS } from '../domain/leadership';
+import { assertRoleAllowsLeadership, LeadershipConflict } from '../domain/leadership';
 import { requireOwner } from '../middleware/requireOwner';
 import { db, adminAuth } from '../firebaseAdmin';
 import { FieldValue, FieldPath } from 'firebase-admin/firestore';
@@ -116,10 +116,6 @@ router.patch('/:userId', requireOwner, async (req, res) => {
     if (!role || !['admin', 'supervisor', 'user'].includes(role)) {
       return res.status(400).json({ error: 'Rol inválido. Opciones: admin, supervisor, user.' });
     }
-    const leadershipPosition = getLeadershipPosition(currentData);
-    if (role !== 'admin' && leadershipPosition) {
-      return res.status(409).json({ error: `${LEADERSHIP_LABELS[leadershipPosition]} requiere el rol admin. Asigna antes el cargo a otra persona.` });
-    }
     if (typeof isActive !== 'boolean') {
       return res.status(400).json({ error: 'isActive debe ser un booleano.' });
     }
@@ -174,6 +170,7 @@ router.patch('/:userId', requireOwner, async (req, res) => {
         }
         transaction.set(lock, { updatedAt: FieldValue.serverTimestamp() });
       }
+      assertRoleAllowsLeadership(user.data() ?? {}, role);
       transaction.update(userRef, updates);
     }));
 
@@ -197,7 +194,9 @@ router.patch('/:userId', requireOwner, async (req, res) => {
       updatedAt: data.updatedAt,
     });
   } catch (error) {
-    if (error instanceof UserUpdateConflict) return res.status(409).json({ error: error.message });
+    if (error instanceof UserUpdateConflict || error instanceof LeadershipConflict) {
+      return res.status(409).json({ error: error.message });
+    }
     console.error('Error updating user:', error);
     res.status(500).json({ error: 'Error actualizando usuario.' });
   }

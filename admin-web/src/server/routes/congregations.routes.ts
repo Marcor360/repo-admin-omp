@@ -454,14 +454,14 @@ router.patch('/:id/leadership', requireOwner, async (req, res) => {
     const stamp = { updatedAt: FieldValue.serverTimestamp(), updatedBy: req.userEmail ?? 'superadmin' };
 
     const changedUserIds = await database.runTransaction(async (transaction) => {
-      const [congregation, activeUsers] = await Promise.all([
+      const [congregation, members] = await Promise.all([
         transaction.get(congregationRef),
-        transaction.get(users.where('congregationId', '==', params.id).where('isActive', '==', true)),
+        transaction.get(users.where('congregationId', '==', params.id)),
       ]);
       if (!congregation.exists) throw new LeadershipConflict('La congregación ya no existe.');
 
       const updates = planLeadershipUpdates(
-        activeUsers.docs.map((doc) => ({ id: doc.id, data: doc.data() })),
+        members.docs.map((doc) => ({ id: doc.id, data: doc.data() })),
         { secretario: body.secretaryUserId, coordinador: body.coordinatorUserId },
       );
       updates.forEach(({ id, update }) => transaction.update(users.doc(id), { ...update, ...stamp }));
