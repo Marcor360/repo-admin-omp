@@ -257,6 +257,22 @@ npm run migrate:announcement-scope -- --apply
 El dry-run indica qué avisos empezarán a mostrarse en OMP. Desactiva antes en el
 panel los que ya no correspondan.
 
+## Mantenimiento del sistema
+
+El panel solo escribe `system/maintenance`, el documento que consultan el
+cliente y las reglas de OMP. No modifica las congregaciones, así que cada una
+conserva su estado. El bloqueo termina a las 5 horas aunque el panel esté
+apagado. Todo usuario autenticado de OMP puede leer ese documento: no guardes
+datos personales en él. Quién lo activó o desactivó queda en `adminAuditLogs`.
+
+Si quedó un mantenimiento abierto con el modelo anterior
+(`settings/maintenance`), ciérralo tras desplegar:
+
+```bash
+npm run migrate:maintenance              # dry-run
+npm run migrate:maintenance -- --apply
+```
+
 ## Borrado de congregación — variables de Stripe
 
 `DELETE /api/congregations/:id` exige `{ confirmName }` en el body (debe

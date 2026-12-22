@@ -22,7 +22,8 @@
     "migrate:plan-keys": "tsx scripts/migrate-plan-keys.ts",
     "migrate:plan-limits": "tsx scripts/migrate-plan-limits.ts",
     "migrate:lifecycle-status": "tsx scripts/migrate-lifecycle-status.ts",
-    "migrate:announcement-scope": "tsx scripts/migrate-announcement-scope.ts"
+    "migrate:announcement-scope": "tsx scripts/migrate-announcement-scope.ts",
+    "migrate:maintenance": "tsx scripts/migrate-maintenance.ts"
   },
   "dependencies": {
     "@vitejs/plugin-react": "^5.0.0",

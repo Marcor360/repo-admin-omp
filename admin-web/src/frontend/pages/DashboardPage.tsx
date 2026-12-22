@@ -154,8 +154,7 @@ export function DashboardPage() {
             {maintenance.active ? (
               <>
                 <p className="maintenance-card-desc">
-                  Activado el {formatDateTime(maintenance.activatedAt)} · Por:{' '}
-                  <strong>{maintenance.activatedBy || '—'}</strong>
+                  Activado el {formatDateTime(maintenance.activatedAt)}
                 </p>
 
                 {/* Cuenta regresiva */}
@@ -227,8 +226,8 @@ export function DashboardPage() {
                 </h2>
                 <p>
                   {maintenance.active
-                    ? 'Las congregaciones volverán a su estado anterior.'
-                    : `TODAS las congregaciones se desactivarán hasta por ${maxHours} horas. Al vencer el tiempo, se reactivarán automáticamente.`}
+                    ? 'Las congregaciones recuperarán el acceso a OMP.'
+                    : `TODAS las congregaciones perderán el acceso a OMP hasta por ${maxHours} horas. Al vencer el tiempo, lo recuperarán automáticamente.`}
                 </p>
               </div>
             </div>
