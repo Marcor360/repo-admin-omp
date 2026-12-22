@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useEscapeKey } from '../../hooks/useEscapeKey';
 import type { BillingPlanKey, Congregation } from '../../types/congregation.types';
 import { BILLING_PLANS, planDisplayLabel } from '../../types/congregation.types';
+import { endOfDayIso, toDateInputValue } from '../../utils/formatDate';
 import { Button } from '../ui/Button';
 import { Input } from '../ui/Input';
 import { Select } from '../ui/Select';
@@ -36,18 +37,12 @@ export function CongregationBillingModal({
   useEffect(() => {
     if (congregation && isOpen) {
       const b = congregation.billing;
-      setBillingMode(b?.billingMode || 'disabled');
+      const exemption = congregation.billingExemption;
+      setBillingMode(exemption?.exempt ? 'free' : b?.billingMode || 'disabled');
       setStatus(b?.status || 'none');
       setPlanKey(b?.planKey || 'omp_80');
-      setExemptReason(b?.exemptReason || '');
-      
-      if (b?.exemptUntil && (b.exemptUntil as any).toDate) {
-        setExemptUntil((b.exemptUntil as any).toDate().toISOString().slice(0, 10));
-      } else if (b?.exemptUntil) {
-        setExemptUntil(new Date(b.exemptUntil as unknown as string).toISOString().slice(0, 10));
-      } else {
-        setExemptUntil('');
-      }
+      setExemptReason((exemption?.exempt ? exemption.reason : b?.exemptReason) || '');
+      setExemptUntil(toDateInputValue(exemption?.exempt ? exemption.expiresAt : b?.exemptUntil));
 
       setStripeCustomerId(b?.stripeCustomerId || '');
       setStripeSubscriptionId(b?.stripeSubscriptionId || '');
@@ -65,7 +60,7 @@ export function CongregationBillingModal({
       status,
       planKey,
       exemptReason,
-      exemptUntil: exemptUntil ? new Date(exemptUntil).toISOString() : null,
+      exemptUntil: exemptUntil ? endOfDayIso(exemptUntil) : null,
     });
   }
 

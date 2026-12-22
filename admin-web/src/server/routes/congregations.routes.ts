@@ -2,7 +2,7 @@ import { Router } from 'express';
 import ExcelJS from 'exceljs';
 import { requireOwner } from '../middleware/requireOwner';
 import { db, adminAuth } from '../firebaseAdmin';
-import { FieldValue } from 'firebase-admin/firestore';
+import { FieldValue, Timestamp } from 'firebase-admin/firestore';
 import { checkAndAutoDeactivate } from './system.routes';
 import { BILLING_PLANS, type BillingPlanKey, isBillingPlanKey, PLAN_LABELS, PLAN_USER_LIMITS, PLAN_PRICES_MXN } from '../../shared/contracts/billing';
 import { resolvePlanKey } from '../utils/planLegacy';
@@ -12,6 +12,7 @@ import { congregationsCache, invalidateAdminReadsAfterMutation, overviewCache } 
 import { getCurrentMonthId } from '../utils/monthId';
 import { writeAuditLog } from '../utils/auditLog';
 import { type LifecycleStatus, deriveLifecycleStatus, isTransitionAllowed } from '../domain/lifecycle';
+import { buildBillingExemption } from '../domain/billingExemption';
 import { getStripe } from '../utils/stripeClient';
 
 const router = Router();
@@ -709,7 +710,18 @@ router.patch('/:id/billing', requireOwner, async (req, res) => {
       return res.status(400).json({ error: `Plan inválido. Opciones: ${BILLING_PLANS.join(', ')}` });
     }
 
+    const exemptUntilDate = exemptUntil ? new Date(exemptUntil) : null;
+    if (exemptUntilDate && Number.isNaN(exemptUntilDate.getTime())) {
+      return res.status(400).json({ error: 'La fecha de vencimiento de la exención no es válida.' });
+    }
+    const expiresAt = exemptUntilDate && Timestamp.fromDate(exemptUntilDate);
+
     const updates: Record<string, unknown> = {
+      billingExemption: buildBillingExemption(billingMode, {
+        reason: exemptReason || null,
+        expiresAt,
+        grantedBy: req.userEmail ?? null,
+      }),
       'billing.billingMode': billingMode,
       'billing.status': status || 'none',
       'billing.updatedAt': FieldValue.serverTimestamp(),
@@ -724,16 +736,7 @@ router.patch('/:id/billing', requireOwner, async (req, res) => {
     }
 
     if (exemptReason !== undefined) updates['billing.exemptReason'] = exemptReason;
-    
-    if (exemptUntil !== undefined) {
-      if (exemptUntil === null) {
-        updates['billing.exemptUntil'] = null;
-      } else {
-        updates['billing.exemptUntil'] = FieldValue.serverTimestamp(); // Simplificación para la BD real, o usar Timestamp
-        // Como viene del cliente, es mejor usar la fecha parseada
-        updates['billing.exemptUntil'] = new Date(exemptUntil);
-      }
-    }
+    if (exemptUntil !== undefined) updates['billing.exemptUntil'] = expiresAt;
 
     if (stripeCustomerId !== undefined) updates['billing.stripeCustomerId'] = stripeCustomerId;
     if (stripeSubscriptionId !== undefined) updates['billing.stripeSubscriptionId'] = stripeSubscriptionId;

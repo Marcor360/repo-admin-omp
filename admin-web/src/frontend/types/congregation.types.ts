@@ -43,6 +43,13 @@ export interface CongregationBilling {
   updatedAt?: Timestamp;
 }
 
+/** Exención que aplica OMP. También puede concederla el administrador raíz desde la app. */
+export interface BillingExemption {
+  exempt?: boolean;
+  reason?: string | null;
+  expiresAt?: Timestamp | null;
+}
+
 export interface Congregation {
   id: string;
   name: string;
@@ -61,6 +68,7 @@ export interface Congregation {
   blockReason?: string | null;
   leadership?: CongregationLeadership;
   billing?: CongregationBilling;
+  billingExemption?: BillingExemption;
   createdAt?: Timestamp;
   updatedAt?: Timestamp;
   createdBy?: string;
