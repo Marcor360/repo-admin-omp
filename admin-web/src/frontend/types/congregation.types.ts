@@ -1,5 +1,6 @@
 import type { Timestamp } from 'firebase/firestore';
 import type { BillingPlanKey } from '../../shared/contracts/billing';
+import type { BillingMode } from '../../shared/contracts/billingMode';
 
 export type { BillingPlanKey } from '../../shared/contracts/billing';
 export { BILLING_PLANS, PLAN_LABELS, PLAN_PRICES_MXN, PLAN_USER_LIMITS, planDisplayLabel } from '../../shared/contracts/billing';
@@ -21,7 +22,7 @@ export interface CongregationLeadership {
 }
 
 export interface CongregationBilling {
-  billingMode: 'paid' | 'free' | 'manual' | 'disabled';
+  billingMode: BillingMode;
   status: 'active' | 'trialing' | 'past_due' | 'canceled' | 'unpaid' | 'none';
   planKey?: BillingPlanKey;
   activeUsersLimit?: number;
