@@ -19,7 +19,8 @@
     "validate": "npm run typecheck && npm run lint && npm run test",
     "grant:owner": "tsx scripts/grant-owner.ts",
     "migrate:plan-keys": "tsx scripts/migrate-plan-keys.ts",
-    "migrate:lifecycle-status": "tsx scripts/migrate-lifecycle-status.ts"
+    "migrate:lifecycle-status": "tsx scripts/migrate-lifecycle-status.ts",
+    "migrate:maintenance": "tsx scripts/migrate-maintenance.ts"
   },
   "dependencies": {
     "@vitejs/plugin-react": "^5.0.0",

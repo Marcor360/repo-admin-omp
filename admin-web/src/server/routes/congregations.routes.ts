@@ -3,7 +3,7 @@ import ExcelJS from 'exceljs';
 import { requireOwner } from '../middleware/requireOwner';
 import { db, adminAuth } from '../firebaseAdmin';
 import { FieldValue } from 'firebase-admin/firestore';
-import { checkAndAutoDeactivate } from './system.routes';
+import { getActiveMaintenance } from '../domain/maintenance';
 import { BILLING_PLANS, type BillingPlanKey, isBillingPlanKey, PLAN_LABELS, PLAN_USER_LIMITS, PLAN_PRICES_MXN } from '../../shared/contracts/billing';
 import { resolvePlanKey } from '../utils/planLegacy';
 import { parseOrRespond } from '../utils/validate';
@@ -357,13 +357,11 @@ router.get('/:id/access-check', async (req, res) => {
 
     const congregationId = req.params.id as string;
 
-    // 1. Verificar si hay mantenimiento de sistema global activo (auto-desactivar si venció)
-    if (db) await checkAndAutoDeactivate(db);
-    const maintenanceDoc = await db.collection('settings').doc('maintenance').get();
-    if (maintenanceDoc.exists && maintenanceDoc.data()?.active === true) {
-      const expiresAt: number = maintenanceDoc.data()?.expiresAt || 0;
-      const msLeft = Math.max(0, expiresAt - Date.now());
-      const hLeft = Math.ceil(msLeft / 3600000);
+    // 1. Verificar si hay mantenimiento de sistema global activo
+    const maintenance = await getActiveMaintenance(db);
+    if (maintenance) {
+      const { expiresAt } = maintenance;
+      const hLeft = Math.ceil((expiresAt - Date.now()) / 3600000);
       return res.status(503).json({
         allowed: false,
         systemMaintenance: true,
