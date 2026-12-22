@@ -80,7 +80,7 @@ describe.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)('cupo de usuarios activos'
 
     expect(responses.map(({ status }) => status).sort()).toEqual([200, 409]);
     expect(await countActive(congregationId)).toBe(100);
-  });
+  }, 30_000); // La transacción que pierde espera el candado y reintenta.
 
   it('aplica el límite vigente cuando la congregación guarda el anterior', async () => {
     const { congregationId, inactiveIds } = await seed({ planKey: 'omp_80', activeUsersLimit: 80 }, 80, 1);
