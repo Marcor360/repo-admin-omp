@@ -2,13 +2,13 @@ import { describe, expect, it } from 'vitest';
 import { BILLING_PLANS, PLAN_LABELS, PLAN_PRICES_MXN, PLAN_USER_LIMITS, planDisplayLabel } from '../billing';
 
 /**
- * Congela los valores tal como existen en Marcor360/OMP@v1.31.3
+ * Congela los valores tal como existen en Marcor360/OMP@v1.55.0
  * (src/types/billing.ts). Si este test falla porque cambiaste una constante
  * a mano, primero revisa si OMP/src/types/billing.ts también cambió en el
  * repo principal antes de "corregir" el test — el objetivo es detectar
  * divergencia accidental, no forzar que pase.
  */
-describe('billing contract (OMP v1.31.3)', () => {
+describe('billing contract (OMP v1.55.0)', () => {
   it('mantiene las tres claves de plan esperadas', () => {
     expect(BILLING_PLANS).toEqual(['omp_80', 'omp_150', 'omp_250']);
   });

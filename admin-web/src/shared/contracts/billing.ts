@@ -1,10 +1,9 @@
 /**
- * Copiado literalmente de Marcor360/OMP@v1.31.3 — src/types/billing.ts
+ * Copiado literalmente de Marcor360/OMP@v1.55.0 — src/types/billing.ts
  * (claves `BILLING_PLAN_*` renombradas aquí a `PLAN_*` por brevedad; los
  * valores son idénticos). No dupliques lógica de negocio del principal en
- * este archivo: solo constantes y tipos. Revalida contra
- * OMP/src/types/billing.ts después de cada release de OMP — ver
- * src/shared/contracts/__tests__/billing.contract.test.ts.
+ * este archivo: solo constantes y tipos. CI lo compara con la rama main de
+ * OMP en src/shared/contracts/__tests__/billing.omp.test.ts.
  */
 
 export type BillingPlanKey = 'omp_80' | 'omp_150' | 'omp_250';
