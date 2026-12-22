@@ -7,6 +7,7 @@ import { getActiveMaintenance } from '../domain/maintenance';
 import { BILLING_PLANS, type BillingPlanKey, isBillingPlanKey, PLAN_LABELS, PLAN_USER_LIMITS, PLAN_PRICES_MXN } from '../../shared/contracts/billing';
 import { BILLING_MODES, isBillingMode, resolveBillingMode } from '../../shared/contracts/billingMode';
 import { resolvePlanKey } from '../utils/planLegacy';
+import { deleteProfileForGood } from '../utils/userDeletion';
 import { parseOrRespond } from '../utils/validate';
 import { congregationIdParamSchema, activityQuerySchema, lifecycleBodySchema, deleteCongregationBodySchema } from '../schemas/congregationDetail.schemas';
 import { congregationsCache, invalidateAdminReadsAfterMutation, overviewCache } from '../utils/adminReadCaches';
@@ -1130,7 +1131,7 @@ router.delete('/:id', requireOwner, async (req, res) => {
       } catch (_) {}
 
       // 3c. Eliminar documento de Firestore del usuario
-      await userDoc.ref.delete();
+      await deleteProfileForGood(userDoc.ref, userDoc.data());
     });
     await Promise.all(userDeletions);
 

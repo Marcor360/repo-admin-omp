@@ -2,6 +2,8 @@ import { PLAN_USER_LIMITS } from '../../shared/contracts/billing';
 import { currentPlanLimit } from '../utils/planLimits';
 import { normalizeLegacyPlanKey } from '../utils/planLegacy';
 import { invalidateAdminReadsAfterMutation } from '../utils/adminReadCaches';
+import { findActiveReferences } from '../utils/userDeletion';
+import { isProtectedUser } from '../../shared/contracts/userProtection';
 import { Router } from 'express';
 import { requireOwner } from '../middleware/requireOwner';
 import { db, adminAuth } from '../firebaseAdmin';
@@ -265,6 +267,18 @@ router.delete('/:userId', requireOwner, async (req, res) => {
     const currentData = userDoc.data() as any;
     if (currentData.congregationId !== congregationId) {
       return res.status(403).json({ error: 'El usuario no pertenece a esta congregación.' });
+    }
+
+    if (isProtectedUser(currentData)) {
+      return res.status(409).json({
+        error: 'Este usuario está protegido por el sistema y solo se elimina junto con su congregación.',
+      });
+    }
+    const references = await findActiveReferences(db.collection('congregations').doc(congregationId), userId);
+    if (references.length > 0) {
+      return res.status(409).json({
+        error: `El usuario tiene participaciones activas en: ${references.join(', ')}. Reasígnalas en OMP antes de eliminarlo.`,
+      });
     }
 
     // 1. Eliminar de Firebase Auth (si existe)

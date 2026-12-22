@@ -307,6 +307,11 @@ pero Firestore no se terminó de borrar — en ese caso la congregación queda a
 medio borrar pero sin cobro activo, que es preferible a la inversa. Vuelve a
 llamar al mismo `DELETE` para completarlo.
 
+**Usuarios protegidos:** OMP restaura los perfiles protegidos (como el
+administrador inicial) que se borran. Por eso el borrado de la congregación les
+retira antes la protección, y el borrado individual los rechaza con `409`, igual
+que a los usuarios con participaciones activas.
+
 ## Reglas de Firestore
 
 Este repositorio no contiene ni despliega `firestore.rules`. El panel opera con
