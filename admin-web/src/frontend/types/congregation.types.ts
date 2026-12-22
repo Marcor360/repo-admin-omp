@@ -15,6 +15,7 @@ export const PLAN_COLORS: Record<BillingPlanKey, string> = {
  * la fuente de verdad que lee el principal; lifecycleStatus es más rico. */
 export type LifecycleStatus = 'active' | 'paused' | 'blocked' | 'archived';
 
+/** Resuelto por el servidor a partir de los cargos de servicio de los usuarios. */
 export interface CongregationLeadership {
   secretaryUserId?: string | null;
   coordinatorUserId?: string | null;

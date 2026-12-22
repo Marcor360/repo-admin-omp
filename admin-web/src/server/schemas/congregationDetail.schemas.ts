@@ -8,6 +8,13 @@ export const lifecycleBodySchema = z.object({
   until: z.string().datetime().optional().nullable(),
 });
 
+const leaderIdSchema = z.string().trim().min(1).nullable().optional();
+
+export const leadershipBodySchema = z.object({
+  secretaryUserId: leaderIdSchema,
+  coordinatorUserId: leaderIdSchema,
+});
+
 export const deleteCongregationBodySchema = z.object({
   confirmName: z.string().trim().min(1, 'Debes escribir el nombre exacto de la congregación.'),
 });

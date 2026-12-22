@@ -1,4 +1,5 @@
 import { PLAN_USER_LIMITS } from '../../shared/contracts/billing';
+import { getLeadershipPosition, LEADERSHIP_LABELS } from '../domain/leadership';
 import { normalizeLegacyPlanKey } from '../utils/planLegacy';
 import { invalidateAdminReadsAfterMutation } from '../utils/adminReadCaches';
 import { Router } from 'express';
@@ -110,6 +111,10 @@ router.patch('/:userId', requireOwner, async (req, res) => {
     }
     if (!role || !['admin', 'supervisor', 'user'].includes(role)) {
       return res.status(400).json({ error: 'Rol inválido. Opciones: admin, supervisor, user.' });
+    }
+    const leadershipPosition = getLeadershipPosition(currentData);
+    if (role !== 'admin' && leadershipPosition) {
+      return res.status(409).json({ error: `${LEADERSHIP_LABELS[leadershipPosition]} requiere el rol admin. Asigna antes el cargo a otra persona.` });
     }
     if (typeof isActive !== 'boolean') {
       return res.status(400).json({ error: 'isActive debe ser un booleano.' });
