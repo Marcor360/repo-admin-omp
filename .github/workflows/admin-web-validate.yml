@@ -42,6 +42,8 @@ jobs:
         run: npm run validate
         env:
           OMP_PATH: ${{ github.workspace }}/omp
+      - name: Test user capacity with the Firestore emulator
+        run: npm run test:emulator
 
   production-start:
     runs-on: ubuntu-latest
