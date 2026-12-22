@@ -109,10 +109,7 @@ export async function updateCongregationLeadership(
   const res = await apiFetch(`/api/congregations/${id}/leadership`, {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      secretaryUserId: leadership.secretaryUserId ?? null,
-      coordinatorUserId: leadership.coordinatorUserId ?? null,
-    }),
+    body: JSON.stringify(leadership),
   });
 
   const data = await res.json();

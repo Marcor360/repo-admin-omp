@@ -5,6 +5,7 @@ import { invalidateAdminReadsAfterMutation } from '../utils/adminReadCaches';
 import { findActiveReferences } from '../utils/userDeletion';
 import { isProtectedUser } from '../../shared/contracts/userProtection';
 import { Router } from 'express';
+import { getLeadershipPosition, LEADERSHIP_LABELS } from '../domain/leadership';
 import { requireOwner } from '../middleware/requireOwner';
 import { db, adminAuth } from '../firebaseAdmin';
 import { FieldValue, FieldPath } from 'firebase-admin/firestore';
@@ -114,6 +115,10 @@ router.patch('/:userId', requireOwner, async (req, res) => {
     }
     if (!role || !['admin', 'supervisor', 'user'].includes(role)) {
       return res.status(400).json({ error: 'Rol inválido. Opciones: admin, supervisor, user.' });
+    }
+    const leadershipPosition = getLeadershipPosition(currentData);
+    if (role !== 'admin' && leadershipPosition) {
+      return res.status(409).json({ error: `${LEADERSHIP_LABELS[leadershipPosition]} requiere el rol admin. Asigna antes el cargo a otra persona.` });
     }
     if (typeof isActive !== 'boolean') {
       return res.status(400).json({ error: 'isActive debe ser un booleano.' });
