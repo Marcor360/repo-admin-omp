@@ -5,6 +5,7 @@ import { getCongregationStripeIds } from '../../services/congregations.service';
 import type { BillingPlanKey, Congregation, StripeIds } from '../../types/congregation.types';
 import { BILLING_PLANS, planDisplayLabel } from '../../types/congregation.types';
 import { BILLING_MODES, resolveBillingMode, type BillingMode } from '../../../shared/contracts/billingMode';
+import { endOfDayIso, toDateInputValue } from '../../utils/formatDate';
 import { Button } from '../ui/Button';
 import { Input } from '../ui/Input';
 import { Select } from '../ui/Select';
@@ -44,18 +45,12 @@ export function CongregationBillingModal({
   useEffect(() => {
     if (congregation && isOpen) {
       const b = congregation.billing;
-      setBillingMode(resolveBillingMode(b?.billingMode));
+      const exemption = congregation.billingExemption;
+      setBillingMode(exemption?.exempt ? 'free' : resolveBillingMode(b?.billingMode));
       setStatus(b?.status || 'none');
       setPlanKey(b?.planKey || 'omp_80');
-      setExemptReason(b?.exemptReason || '');
-      
-      if (b?.exemptUntil && (b.exemptUntil as any).toDate) {
-        setExemptUntil((b.exemptUntil as any).toDate().toISOString().slice(0, 10));
-      } else if (b?.exemptUntil) {
-        setExemptUntil(new Date(b.exemptUntil as unknown as string).toISOString().slice(0, 10));
-      } else {
-        setExemptUntil('');
-      }
+      setExemptReason((exemption?.exempt ? exemption.reason : b?.exemptReason) || '');
+      setExemptUntil(toDateInputValue(exemption?.exempt ? exemption.expiresAt : b?.exemptUntil));
     }
   }, [congregation, isOpen]);
 
@@ -81,7 +76,7 @@ export function CongregationBillingModal({
       status,
       planKey,
       exemptReason,
-      exemptUntil: exemptUntil ? new Date(exemptUntil).toISOString() : null,
+      exemptUntil: exemptUntil ? endOfDayIso(exemptUntil) : null,
     });
   }
 
