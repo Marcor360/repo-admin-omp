@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { useEscapeKey } from '../../hooks/useEscapeKey';
-import type { BillingPlanKey, Congregation } from '../../types/congregation.types';
+import { ERROR_MESSAGES } from '../../constants/messages';
+import { getCongregationStripeIds } from '../../services/congregations.service';
+import type { BillingPlanKey, Congregation, StripeIds } from '../../types/congregation.types';
 import { BILLING_PLANS, planDisplayLabel } from '../../types/congregation.types';
 import { Button } from '../ui/Button';
 import { Input } from '../ui/Input';
@@ -29,9 +31,8 @@ export function CongregationBillingModal({
   const [exemptReason, setExemptReason] = useState('');
   const [exemptUntil, setExemptUntil] = useState('');
   
-  // Read-only Stripe fields just for visibility
-  const [stripeCustomerId, setStripeCustomerId] = useState('');
-  const [stripeSubscriptionId, setStripeSubscriptionId] = useState('');
+  const [stripeIds, setStripeIds] = useState<StripeIds | null>(null);
+  const [stripeError, setStripeError] = useState(false);
 
   useEffect(() => {
     if (congregation && isOpen) {
@@ -48,10 +49,18 @@ export function CongregationBillingModal({
       } else {
         setExemptUntil('');
       }
-
-      setStripeCustomerId(b?.stripeCustomerId || '');
-      setStripeSubscriptionId(b?.stripeSubscriptionId || '');
     }
+  }, [congregation, isOpen]);
+
+  useEffect(() => {
+    if (!congregation || !isOpen) return;
+    let current = true;
+    setStripeIds(null);
+    setStripeError(false);
+    getCongregationStripeIds(congregation.id)
+      .then((ids) => { if (current) setStripeIds(ids); })
+      .catch(() => { if (current) setStripeError(true); });
+    return () => { current = false; };
   }, [congregation, isOpen]);
 
   useEscapeKey(onClose, isOpen);
@@ -146,8 +155,14 @@ export function CongregationBillingModal({
 
             <div className="readonly-panel">
               <h4>Datos de Stripe (Solo lectura)</h4>
-              <p><strong>Customer ID:</strong> {stripeCustomerId || 'No asignado'}</p>
-              <p><strong>Subscription ID:</strong> {stripeSubscriptionId || 'No asignado'}</p>
+              {stripeError && <p className="form-error">{ERROR_MESSAGES.loadStripeIds}</p>}
+              {!stripeError && !stripeIds && <p>Cargando...</p>}
+              {stripeIds && (
+                <>
+                  <p><strong>Customer ID:</strong> {stripeIds.customerId ?? 'No asignado'}</p>
+                  <p><strong>Subscription ID:</strong> {stripeIds.subscriptionId ?? 'No asignado'}</p>
+                </>
+              )}
             </div>
 
             {error && <p className="form-error">{error}</p>}

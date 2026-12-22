@@ -9,6 +9,7 @@ export const ERROR_MESSAGES = {
   activateCongregation: 'No se pudo activar la congregación.',
   deactivateCongregation: 'No se pudo desactivar la congregación.',
   deleteCongregation: 'No se pudo eliminar la congregación.',
+  loadStripeIds: 'No se pudieron cargar los datos de Stripe.',
   updateBilling: 'No se pudo actualizar la facturación.',
   updateStatus: 'No se pudo actualizar el estado de la congregación.',
   updateLeadership: 'No se pudo actualizar el liderazgo.',

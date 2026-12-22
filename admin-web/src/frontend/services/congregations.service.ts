@@ -2,6 +2,7 @@ import type {
   Congregation,
   CongregationFormInput,
   CongregationLeadership,
+  StripeIds,
 } from '../types/congregation.types';
 import { ERROR_MESSAGES } from '../constants/messages';
 import { apiFetch } from '../lib/apiClient';
@@ -63,6 +64,12 @@ export async function updateCongregation(
 
   const data = await res.json();
   if (!res.ok) throw new Error(data.error || ERROR_MESSAGES.updateCongregation);
+}
+
+export async function getCongregationStripeIds(id: string): Promise<StripeIds> {
+  const res = await apiFetch(`/api/congregations/${id}/billing/stripe`);
+  if (!res.ok) throw new Error(ERROR_MESSAGES.loadStripeIds);
+  return res.json();
 }
 
 export async function updateCongregationBilling(

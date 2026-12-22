@@ -13,6 +13,7 @@ import { getCurrentMonthId } from '../utils/monthId';
 import { writeAuditLog } from '../utils/auditLog';
 import { type LifecycleStatus, deriveLifecycleStatus, isTransitionAllowed } from '../domain/lifecycle';
 import { getStripe } from '../utils/stripeClient';
+import { cancelSubscriptionIfLive, readStripeIds } from '../utils/congregationStripe';
 
 const router = Router();
 router.use(invalidateAdminReadsAfterMutation);
@@ -690,6 +691,20 @@ router.get('/:id/overview', requireOwner, async (req, res) => {
   }
 });
 
+// GET /api/congregations/:id/billing/stripe  — Identificadores de Stripe (solo lectura)
+router.get('/:id/billing/stripe', requireOwner, async (req, res) => {
+  try {
+    if (!db) return res.status(500).json({ error: 'Firebase Admin no configurado.' });
+    const congregationRef = db.collection('congregations').doc(req.params.id as string);
+    const congregation = (await congregationRef.get()).data();
+    if (!congregation) return res.status(404).json({ error: 'Congregación no encontrada.' });
+    res.json(await readStripeIds(congregationRef, congregation));
+  } catch (error) {
+    console.error('Error leyendo los datos de Stripe:', error);
+    res.status(500).json({ error: 'Error leyendo los datos de Stripe.' });
+  }
+});
+
 // PATCH /api/congregations/:id/billing
 router.patch('/:id/billing', requireOwner, async (req, res) => {
   try {
@@ -697,8 +712,7 @@ router.patch('/:id/billing', requireOwner, async (req, res) => {
     
     const {
       billingMode, status,
-      exemptReason, exemptUntil,
-      stripeCustomerId, stripeSubscriptionId, stripePriceId
+      exemptReason, exemptUntil
     } = req.body;
     const planKey: BillingPlanKey | undefined = req.body.planKey;
 
@@ -734,10 +748,6 @@ router.patch('/:id/billing', requireOwner, async (req, res) => {
         updates['billing.exemptUntil'] = new Date(exemptUntil);
       }
     }
-
-    if (stripeCustomerId !== undefined) updates['billing.stripeCustomerId'] = stripeCustomerId;
-    if (stripeSubscriptionId !== undefined) updates['billing.stripeSubscriptionId'] = stripeSubscriptionId;
-    if (stripePriceId !== undefined) updates['billing.stripePriceId'] = stripePriceId;
 
     await db.collection('congregations').doc(req.params.id as string).update(updates);
     
@@ -1046,7 +1056,7 @@ router.delete('/:id', requireOwner, async (req, res) => {
     }
 
     // 3. Suscripción de Stripe viva: cancelar antes de borrar, o abortar.
-    stripeSubscriptionId = (congData.billing?.stripeSubscriptionId as string | undefined) ?? null;
+    stripeSubscriptionId = (await readStripeIds(congDoc.ref, congData)).subscriptionId;
     if (stripeSubscriptionId && !dryRun) {
       const stripe = getStripe();
       if (!stripe) {
@@ -1055,7 +1065,7 @@ router.delete('/:id', requireOwner, async (req, res) => {
         });
       }
       try {
-        await stripe.subscriptions.cancel(stripeSubscriptionId);
+        await cancelSubscriptionIfLive(stripe, stripeSubscriptionId);
       } catch (stripeError) {
         console.error('Error cancelando suscripción de Stripe:', stripeError);
         return res.status(409).json({

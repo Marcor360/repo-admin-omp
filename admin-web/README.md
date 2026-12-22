@@ -263,8 +263,11 @@ panel los que ya no correspondan.
 coincidir exactamente con el `name` de la congregación) y soporta
 `?dryRun=true` para previsualizar el `summary` sin borrar nada.
 
-Si la congregación tiene `billing.stripeSubscriptionId`, el borrado cancela
-esa suscripción **antes** de tocar Firestore. Si Stripe falla o
+El identificador de la suscripción se lee de
+`congregations/{id}/private/billing`, donde lo guarda OMP (y del documento raíz
+solo si la congregación no está migrada). El panel nunca escribe identificadores
+de Stripe. Si la suscripción sigue viva, el borrado la cancela **antes** de
+tocar Firestore. Si Stripe falla o
 `STRIPE_SECRET_KEY` no está configurada, el borrado se aborta con `409` —
 nunca se borra dejando un cobro vivo.
 
