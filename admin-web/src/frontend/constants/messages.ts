@@ -30,6 +30,7 @@ export const ERROR_MESSAGES = {
 export const VALIDATION_MESSAGES = {
   congregationNameLength: 'El nombre debe tener mínimo 3 caracteres.',
   announcementRequired: 'Título, mensaje y fecha de inicio son obligatorios.',
+  announcementCongregations: 'Elige al menos una congregación.',
   announcementEndDate: 'La fecha de fin debe ser posterior a la fecha de inicio.',
   announcementPriority: 'La prioridad debe ser un número entre 0 y 10.',
   firstNameRequired: 'El nombre es requerido.',
