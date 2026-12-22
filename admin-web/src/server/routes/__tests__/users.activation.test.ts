@@ -50,7 +50,8 @@ function mockProfile({ activeUsers }: { activeUsers: number }) {
   userRef.get.mockResolvedValue({ exists: true, id: 'u1', data: () => profile });
   transaction.get.mockImplementation(async (target: unknown) => {
     if (target === 'activeCount') return { data: () => ({ count: activeUsers }) };
-    return { get: (field: string) => (target === userRef ? profile[field as keyof typeof profile] : undefined) };
+    const data = target === userRef ? profile : undefined;
+    return { data: () => data, get: (field: string) => data?.[field as keyof typeof profile] };
   });
 }
 

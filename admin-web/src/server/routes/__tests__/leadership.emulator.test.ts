@@ -6,6 +6,10 @@ import { db } from '../../firebaseAdmin';
 import congregationsRouter from '../congregations.routes';
 import usersRouter from '../users.routes';
 
+vi.mock('../../firebaseAdmin', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../firebaseAdmin')>()),
+  adminAuth: { getUser: async () => ({ disabled: false }) },
+}));
 vi.mock('../../middleware/requireOwner', () => ({
   requireOwner: (_req: unknown, _res: unknown, next: () => void) => next(),
 }));
