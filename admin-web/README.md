@@ -177,12 +177,18 @@ historial hasta que este se limpie. No reutilices una clave expuesta.
 
 Las claves de plan (`omp_80`/`omp_150`/`omp_250`), sus límites de usuarios y sus
 precios en MXN viven en `src/shared/contracts/billing.ts`, copiados
-literalmente de `Marcor360/OMP@v1.31.3` (`src/types/billing.ts`). No los
+literalmente de `Marcor360/OMP@v1.55.0` (`src/types/billing.ts`). No los
 edites a mano sin revisar primero si el principal cambió: el test en
 `src/shared/contracts/__tests__/billing.contract.test.ts` (`npm run test`)
 congela los valores actuales y falla si divergen sin que nadie se haya dado
-cuenta. Tras cada release de OMP que toque `billing.ts`, compara ese archivo
-contra el original y actualiza ambos (constantes y test) a la vez.
+cuenta. Además, CI descarga la rama `main` de OMP y compara el contrato con su
+código real (`billing.omp.test.ts`). Para correr esa prueba en local:
+
+```bash
+OMP_PATH=../../omp npm run test
+```
+
+Sin `OMP_PATH`, esa prueba se omite.
 
 El servidor escribe el plan en `billing.planKey` + `billing.activeUsersLimit`
 + `billing.userLimit` — los mismos campos que usa el flujo real de Stripe
@@ -196,6 +202,15 @@ corrige con:
 ```bash
 npx tsx scripts/migrate-plan-keys.ts        # dry-run: solo reporta
 npm run migrate:plan-keys -- --apply        # escribe y registra en adminAuditLogs
+```
+
+Si quedan cupos retirados (70/80, 120/150, 200/250), OMP y este panel ya los
+interpretan como 100/170/270 al validar. Para actualizar también el valor
+guardado, sin tocar los cupos personalizados:
+
+```bash
+npm run migrate:plan-limits                 # dry-run: solo reporta
+npm run migrate:plan-limits -- --apply      # escribe y registra en adminAuditLogs
 ```
 
 ## Ciclo de vida de la congregación

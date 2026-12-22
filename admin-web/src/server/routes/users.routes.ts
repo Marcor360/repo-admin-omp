@@ -1,4 +1,5 @@
 import { PLAN_USER_LIMITS } from '../../shared/contracts/billing';
+import { currentPlanLimit } from '../utils/planLimits';
 import { normalizeLegacyPlanKey } from '../utils/planLegacy';
 import { invalidateAdminReadsAfterMutation } from '../utils/adminReadCaches';
 import { Router } from 'express';
@@ -155,9 +156,8 @@ router.patch('/:userId', requireOwner, async (req, res) => {
         const key = normalizeLegacyPlanKey(billing.planKey ?? root.get('planKey') ?? legacy.get('planKey') ?? legacy.get('planId')) ?? 'omp_80';
         const stored = billing.activeUsersLimit ?? billing.userLimit ?? root.get('activeUsersLimit') ?? root.get('userLimit')
           ?? legacy.get('activeUsersLimit') ?? legacy.get('userLimit');
-        const oldLimits: Record<number, number> = { 70: 100, 80: 100, 120: 170, 150: 170, 200: 270, 250: 270 };
         const limit = typeof stored === 'number' && Number.isFinite(stored)
-          ? oldLimits[Math.floor(stored)] ?? Math.max(100, Math.floor(stored)) : PLAN_USER_LIMITS[key];
+          ? Math.max(PLAN_USER_LIMITS.omp_80, currentPlanLimit(Math.floor(stored))) : PLAN_USER_LIMITS[key];
         const query = database.collection('users').where('congregationId', '==', congregationId).where('isActive', '==', true);
         const total = (await transaction.get(query.count())).data().count;
         if (total >= limit) return `La congregación tiene ${total} usuarios activos y su plan permite ${limit}. No quedan lugares disponibles.`;

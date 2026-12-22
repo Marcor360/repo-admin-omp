@@ -19,6 +19,7 @@
     "validate": "npm run typecheck && npm run lint && npm run test",
     "grant:owner": "tsx scripts/grant-owner.ts",
     "migrate:plan-keys": "tsx scripts/migrate-plan-keys.ts",
+    "migrate:plan-limits": "tsx scripts/migrate-plan-limits.ts",
     "migrate:lifecycle-status": "tsx scripts/migrate-lifecycle-status.ts"
   },
   "dependencies": {
