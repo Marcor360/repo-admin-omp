@@ -34,3 +34,17 @@ jobs:
         run: npm ci
       - name: Validate
         run: npm run validate
+
+  production-start:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: admin-web
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+      - name: Build production image
+        run: docker build -t omp-admin-portal .
+      - name: Start server and check responses
+        run: bash scripts/smoke-production.sh omp-admin-portal
