@@ -42,7 +42,9 @@ async function main(): Promise<void> {
   for (const doc of toRestore) {
     await doc.ref.update({
       isActive: true,
+      lifecycleStatus: 'active',
       deactivationReason: FieldValue.delete(),
+      pauseReason: FieldValue.delete(),
       updatedAt: FieldValue.serverTimestamp(),
     });
     await writeAuditLog({
