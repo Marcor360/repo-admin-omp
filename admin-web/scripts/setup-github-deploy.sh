@@ -8,6 +8,7 @@ PROJECT=ormeprassig-public
 PROJECT_NUMBER=525513661085
 REGION=us-central1
 SERVICE=omp-admin-portal
+OPERATIONS_ROLE=runOperationsReader
 DEPLOYER="omp-admin-deployer@$PROJECT.iam.gserviceaccount.com"
 POOL=github
 PROVIDER=repo-admin-omp
@@ -48,13 +49,19 @@ gcloud artifacts repositories set-cleanup-policies "$SERVICE" --location "$REGIO
   --policy "$policy" --no-dry-run --format none
 rm -f "$policy"
 
-echo "3/4 Cuenta que publica, con permiso solo sobre el panel"
+echo "3/4 Cuenta que publica, con permisos mínimos"
 gcloud iam service-accounts describe "$DEPLOYER" >/dev/null 2>&1 ||
   gcloud iam service-accounts create "${DEPLOYER%%@*}" --display-name "Publica el panel desde GitHub"
 retry gcloud artifacts repositories add-iam-policy-binding "$SERVICE" --location "$REGION" \
   --member "serviceAccount:$DEPLOYER" --role roles/artifactregistry.writer --format none
 retry gcloud run services add-iam-policy-binding "$SERVICE" --region "$REGION" \
   --member "serviceAccount:$DEPLOYER" --role roles/run.developer --format none
+# gcloud espera el resultado en una operación del proyecto, fuera del servicio.
+gcloud iam roles describe "$OPERATIONS_ROLE" --project "$PROJECT" >/dev/null 2>&1 ||
+  gcloud iam roles create "$OPERATIONS_ROLE" --project "$PROJECT" \
+    --title "Leer operaciones de Cloud Run" --permissions run.operations.get --format none
+retry gcloud projects add-iam-policy-binding "$PROJECT" --member "serviceAccount:$DEPLOYER" \
+  --role "projects/$PROJECT/roles/$OPERATIONS_ROLE" --condition None --format none
 retry gcloud iam service-accounts add-iam-policy-binding "$runtime" \
   --member "serviceAccount:$DEPLOYER" --role roles/iam.serviceAccountUser --format none
 
