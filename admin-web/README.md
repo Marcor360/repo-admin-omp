@@ -127,8 +127,10 @@ Cada fusión en `main` que cambie `admin-web/` publica el panel: el flujo
 `admin-web-validate.yml` valida, construye la imagen y actualiza el servicio
 `omp-admin-portal`. Si una prueba falla, no se publica y sigue la versión anterior.
 
-El flujo solo cambia la imagen. Las variables (`OWNER_EMAILS`), el secreto de
-Stripe y la cuenta de servicio se administran en Cloud Run y se conservan.
+El flujo cambia la imagen y fija cero instancias mínimas y cobro solo durante
+las peticiones: sin uso, Cloud Run apaga el servidor. Las variables
+(`OWNER_EMAILS`), el secreto de Stripe y la cuenta de servicio se administran en
+Cloud Run y se conservan.
 
 GitHub se identifica con Workload Identity Federation, sin claves guardadas. Se
 autoriza una sola vez desde Cloud Shell:
