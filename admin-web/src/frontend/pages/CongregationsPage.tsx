@@ -1,3 +1,7 @@
+import { CongregationActionsDrawer, type CongregationAction } from '../components/congregations/CongregationActionsDrawer';
+import { CredentialsModal } from '../components/users/CredentialsModal';
+import { useResource } from '../hooks/useResource';
+import { getUsageMetrics } from '../services/metrics.service';
 import { normalizeText } from '../utils/normalizeText';
 import { useEffect, useMemo, useState } from 'react';
 import { useAuth } from '../auth/useAuth';
@@ -26,6 +30,8 @@ import {
 import type { CreateCongregationResult } from '../services/congregations.service';
 import type { Congregation, CongregationFormInput, CongregationWithStats } from '../types/congregation.types';
 
+const loadUsage = () => getUsageMetrics(30);
+
 export function CongregationsPage() {
   const { user } = useAuth();
   const [congregations, setCongregations] = useState<CongregationWithStats[]>([]);
@@ -45,10 +51,17 @@ export function CongregationsPage() {
   const [deleteTarget, setDeleteTarget] = useState<CongregationWithStats | null>(null);
   const [billingTarget, setBillingTarget] = useState<CongregationWithStats | null>(null);
   const [deleting, setDeleting] = useState(false);
-  const [exporting, setExporting] = useState(false);
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('all');
+  const [managing, setManaging] = useState<CongregationWithStats | null>(null);
   const term = normalizeText(search);
+
+  // El uso es un dato adicional: si falla, la lista sigue funcionando.
+  const usage = useResource(loadUsage);
+  const usageById = useMemo(
+    () => usage.data && new Map(usage.data.congregations.map((item) => [item.id, item])),
+    [usage.data],
+  );
 
   const sortedCongregations = useMemo(
     () => congregations.filter((item) => (
@@ -164,14 +177,14 @@ export function CongregationsPage() {
   }
 
   async function handleExport(congregation: CongregationWithStats) {
-    setExporting(true);
     setError('');
+    setNotice(`Preparando el Excel de "${congregation.name}"…`);
     try {
       await exportCongregationExcel(congregation.id, congregation.name);
+      setNotice(`Excel de "${congregation.name}" descargado.`);
     } catch (err: any) {
+      setNotice('');
       setError(err.message || ERROR_MESSAGES.exportData);
-    } finally {
-      setExporting(false);
     }
   }
 
@@ -198,6 +211,17 @@ export function CongregationsPage() {
     } finally {
       setDeleting(false);
     }
+  }
+
+  function handleAction(action: CongregationAction, congregation: CongregationWithStats) {
+    const handlers: Record<CongregationAction, (target: CongregationWithStats) => void> = {
+      edit: openEditModal,
+      billing: setBillingTarget,
+      export: (target) => void handleExport(target),
+      toggle: handleToggleStatusClick,
+      delete: setDeleteTarget,
+    };
+    handlers[action](congregation);
   }
 
   async function handleSaveBilling(congregationId: string, payload: any) {
@@ -233,49 +257,22 @@ export function CongregationsPage() {
       {notice ? <div className="notice success" role="status">{notice}</div> : null}
       {error ? <ErrorState message={error} onRetry={loadCongregations} /> : null}
 
-      {firstAdminCredentials ? (
-        <div className="credentials-modal-overlay" onClick={() => setFirstAdminCredentials(null)}>
-          <div className="credentials-modal" onClick={(e) => e.stopPropagation()}>
-            <div className="credentials-modal-header">
-              <h2>🎉 Congregación Creada</h2>
-              <p>Guarda estas credenciales del primer administrador. <strong>Solo se muestran una vez.</strong></p>
-            </div>
-            <div className="credentials-modal-body">
-              <div className="credential-field">
-                <label>Correo electrónico</label>
-                <div className="credential-value">
-                  <span>{firstAdminCredentials.email}</span>
-                  <button type="button" onClick={() => navigator.clipboard.writeText(firstAdminCredentials.email)}>Copiar</button>
-                </div>
-              </div>
-              <div className="credential-field">
-                <label>Contraseña temporal</label>
-                <div className="credential-value">
-                  <span className="password-display">{firstAdminCredentials.password}</span>
-                  <button type="button" onClick={() => navigator.clipboard.writeText(firstAdminCredentials.password)}>Copiar</button>
-                </div>
-              </div>
-              <div className="credential-warning">
-                ⚠️ El usuario deberá cambiar su contraseña al iniciar sesión por primera vez.
-              </div>
-            </div>
-            <div className="credentials-modal-footer">
-              <button type="button" className="btn-primary" onClick={() => setFirstAdminCredentials(null)}>Entendido, ya guardé las credenciales</button>
-            </div>
-          </div>
-        </div>
-      ) : null}
+      <CredentialsModal
+        title="Congregación creada: cuenta del coordinador"
+        credentials={firstAdminCredentials}
+        onClose={() => setFirstAdminCredentials(null)}
+      />
 
-      <div className="page-header">
-        <Input label="Buscar congregación" value={search} onChange={(event) => setSearch(event.target.value)}
+      <div className="filter-bar">
+        <Input type="search" label="Buscar congregación" value={search} onChange={(event) => setSearch(event.target.value)}
           placeholder="Nombre, clave o dominio" />
         <Select label="Estado" value={status} onChange={(event) => setStatus(event.target.value)}
           options={[
             { label: 'Todas', value: 'all' }, { label: 'Activas', value: 'active' },
             { label: 'Inactivas', value: 'inactive' },
           ]} />
-        <span role="status">{sortedCongregations.length} de {congregations.length}</span>
-        <Button type="button" disabled={loading} onClick={() => void loadCongregations()}>
+        <span className="filter-count" role="status">{sortedCongregations.length} de {congregations.length}</span>
+        <Button type="button" variant="secondary" disabled={loading} onClick={() => void loadCongregations()}>
           {loading ? 'Actualizando…' : 'Actualizar'}
         </Button>
       </div>
@@ -285,15 +282,9 @@ export function CongregationsPage() {
           <p>No hay congregaciones que coincidan con la búsqueda.</p>
           <Button type="button" onClick={() => { setSearch(''); setStatus('all'); }}>Limpiar filtros</Button>
         </div>
-      ) : <CongregationTable
-        congregations={sortedCongregations}
-        onEdit={openEditModal}
-        onToggleStatus={handleToggleStatusClick}
-        onDelete={setDeleteTarget}
-        onExport={handleExport}
-        onBilling={setBillingTarget}
-        exporting={exporting}
-      />}
+      ) : <CongregationTable congregations={sortedCongregations} usage={usageById} onManage={setManaging} />}
+
+      <CongregationActionsDrawer congregation={managing} onClose={() => setManaging(null)} onAction={handleAction} />
 
       <CongregationFormModal
         isOpen={isFormOpen}

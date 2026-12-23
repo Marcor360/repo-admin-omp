@@ -7,7 +7,10 @@ import { DashboardPage } from './pages/DashboardPage';
 import { LoginPage } from './pages/LoginPage';
 import { NotAuthorizedPage } from './pages/NotAuthorizedPage';
 import { NotFoundPage } from './pages/NotFoundPage';
+import { ActivityPage } from './pages/ActivityPage';
 import { AnnouncementsPage } from './pages/AnnouncementsPage';
+import { PaymentsPage } from './pages/PaymentsPage';
+import { UsersPage } from './pages/UsersPage';
 
 export function App() {
   return (
@@ -21,6 +24,9 @@ export function App() {
           <Route path="/dashboard" element={<DashboardPage />} />
           <Route path="/congregations" element={<CongregationsPage />} />
           <Route path="/congregations/:congregationId" element={<CongregationDetailPage />} />
+          <Route path="/users" element={<UsersPage />} />
+          <Route path="/payments" element={<PaymentsPage />} />
+          <Route path="/activity" element={<ActivityPage />} />
           <Route path="/announcements" element={<AnnouncementsPage />} />
         </Route>
       </Route>

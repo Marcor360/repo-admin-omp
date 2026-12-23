@@ -41,3 +41,19 @@ export interface UpdateUserPayload {
   role: AppRole;
   isActive: boolean;
 }
+
+export interface NewUserPayload {
+  firstName: string;
+  middleName?: string;
+  lastName: string;
+  secondLastName?: string;
+  phone?: string;
+  gender?: 'masculino' | 'femenino';
+  role: 'admin' | 'supervisor' | 'user';
+}
+
+export interface UserCredentials {
+  uid: string;
+  email: string;
+  password: string;
+}

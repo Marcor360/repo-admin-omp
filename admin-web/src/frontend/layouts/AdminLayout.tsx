@@ -6,6 +6,15 @@ import { useSystemAnnouncements } from '../hooks/useSystemAnnouncements';
 import { useEscapeKey } from '../hooks/useEscapeKey';
 import { AnnouncementModal } from '../components/announcements/AnnouncementModal';
 
+const NAV_ITEMS = [
+  { to: '/dashboard', label: 'Inicio' },
+  { to: '/congregations', label: 'Congregaciones' },
+  { to: '/users', label: 'Usuarios' },
+  { to: '/payments', label: 'Pagos' },
+  { to: '/announcements', label: 'Avisos del sistema' },
+  { to: '/activity', label: 'Actividad' },
+];
+
 export function AdminLayout() {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
@@ -55,15 +64,9 @@ export function AdminLayout() {
           </div>
         </div>
         <nav className="sidebar-nav">
-          <NavLink to="/dashboard" className={({ isActive }) => (isActive ? 'active' : undefined)}>
-            Dashboard
-          </NavLink>
-          <NavLink to="/congregations" className={({ isActive }) => (isActive ? 'active' : undefined)}>
-            Congregaciones
-          </NavLink>
-          <NavLink to="/announcements" className={({ isActive }) => (isActive ? 'active' : undefined)}>
-            Avisos del Sistema
-          </NavLink>
+          {NAV_ITEMS.map(({ to, label }) => (
+            <NavLink key={to} to={to} className={({ isActive }) => (isActive ? 'active' : undefined)}>{label}</NavLink>
+          ))}
         </nav>
       </aside>
 

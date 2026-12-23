@@ -1,427 +1,162 @@
-import { useEffect, useState } from 'react';
-import { Link, useParams } from 'react-router';
-import { useAuth } from '../auth/useAuth';
-import { CongregationStatsCards } from '../components/congregations/CongregationStatsCards';
+import { useCallback, useMemo, useState } from 'react';
+import { Link, useParams, useSearchParams } from 'react-router';
+import { CongregationActivity } from '../components/congregations/CongregationActivity';
 import { CongregationStatusBadge } from '../components/congregations/CongregationStatusBadge';
+import { CongregationSummary } from '../components/congregations/CongregationSummary';
 import { LeadershipPanel } from '../components/congregations/LeadershipPanel';
-import { EditUserModal } from '../components/users/EditUserModal';
-import { ChangePasswordModal } from '../components/users/ChangePasswordModal';
-import { RoleBadge } from '../components/users/RoleBadge';
-import { UsersTable } from '../components/users/UsersTable';
-import { DeleteUserDialog } from '../components/users/DeleteUserDialog';
-import { UserStatusBadge } from '../components/users/UserStatusBadge';
+import { CreateUserModal } from '../components/users/CreateUserModal';
+import { CredentialsModal } from '../components/users/CredentialsModal';
+import { UserManagementTable } from '../components/users/UserManagementTable';
 import { Button } from '../components/ui/Button';
-import { Card } from '../components/ui/Card';
 import { ErrorState } from '../components/ui/ErrorState';
+import { Input } from '../components/ui/Input';
 import { LoadingState } from '../components/ui/LoadingState';
-import { ProgressBar } from '../components/ui/ProgressBar';
+import { SectionCard } from '../components/ui/SectionCard';
 import { Select } from '../components/ui/Select';
+import { Tabs } from '../components/ui/Tabs';
 import { ERROR_MESSAGES } from '../constants/messages';
-import { getCongregationById, updateCongregationLeadership } from '../services/congregations.service';
-import { exportCongregationExcel } from '../services/congregations.service';
-import { getCongregationStats } from '../services/stats.service';
-import { getActiveUsersByCongregation, getUsersByCongregation, updateUser, changeUserPassword, deleteUser } from '../services/users.service';
-import type { Congregation, CongregationLeadership } from '../types/congregation.types';
-import { PLAN_COLORS, PLAN_LABELS, PLAN_PRICES_MXN, PLAN_USER_LIMITS } from '../types/congregation.types';
-import type { CongregationStats } from '../types/stats.types';
-import type { AppUser, UpdateUserPayload, UserFilter } from '../types/user.types';
-import { formatDate } from '../utils/formatDate';
+import { useResource } from '../hooks/useResource';
+import { exportCongregationExcel, getCongregationById, updateCongregationLeadership } from '../services/congregations.service';
+import { countUsers } from '../services/stats.service';
+import { getUsersByCongregation } from '../services/users.service';
+import type { CongregationLeadership } from '../types/congregation.types';
+import type { AppUser, UserCredentials, UserFilter } from '../types/user.types';
+import { normalizeText } from '../utils/normalizeText';
 import { getUserDisplayName } from '../utils/userDisplay';
 
+const USER_FILTERS: Record<UserFilter, { label: string; matches: (user: AppUser) => boolean }> = {
+  all: { label: 'Todos', matches: () => true },
+  active: { label: 'Activos', matches: ({ isActive }) => isActive === true },
+  inactive: { label: 'Inactivos', matches: ({ isActive }) => isActive === false },
+  admins: { label: 'Administradores', matches: ({ role }) => role === 'admin' },
+  supervisors: { label: 'Supervisores', matches: ({ role }) => role === 'supervisor' },
+  users: { label: 'Usuarios', matches: ({ role }) => role === 'user' },
+};
+
+async function loadDetail(congregationId: string) {
+  const [congregation, users] = await Promise.all([getCongregationById(congregationId), getUsersByCongregation(congregationId)]);
+  if (!congregation) throw new Error(ERROR_MESSAGES.congregationNotFound);
+  return { congregation, users };
+}
+
 export function CongregationDetailPage() {
-  const { congregationId } = useParams<{ congregationId: string }>();
-  const { user } = useAuth();
+  const { congregationId = '' } = useParams<{ congregationId: string }>();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const { data, loading, error, reload } = useResource(useCallback(() => loadDetail(congregationId), [congregationId]));
 
-  const [congregation, setCongregation] = useState<Congregation | null>(null);
-  const [stats, setStats] = useState<CongregationStats | null>(null);
-  const [users, setUsers] = useState<AppUser[]>([]);
-  const [activeUsers, setActiveUsers] = useState<AppUser[]>([]);
-  const [secretary, setSecretary] = useState<AppUser | null>(null);
-  const [coordinator, setCoordinator] = useState<AppUser | null>(null);
   const [filter, setFilter] = useState<UserFilter>('all');
-  const [loading, setLoading] = useState(true);
-  const [savingLeadership, setSavingLeadership] = useState(false);
-  const [exporting, setExporting] = useState(false);
-  const [error, setError] = useState('');
+  const [search, setSearch] = useState('');
+  const [busy, setBusy] = useState<'leadership' | 'export' | null>(null);
+  const [actionError, setActionError] = useState('');
   const [notice, setNotice] = useState('');
+  const [creating, setCreating] = useState(false);
+  const [credentials, setCredentials] = useState<UserCredentials | null>(null);
 
-  // Edit user modal state
-  const [editingUser, setEditingUser] = useState<AppUser | null>(null);
-  const [savingUser, setSavingUser] = useState(false);
-  const [editUserError, setEditUserError] = useState('');
+  const visibleUsers = useMemo(() => {
+    const term = normalizeText(search);
+    return (data?.users ?? []).filter((user) =>
+      USER_FILTERS[filter].matches(user) && normalizeText(`${getUserDisplayName(user)} ${user.email ?? ''}`).includes(term));
+  }, [data, filter, search]);
 
-  // Change password modal state
-  const [passwordUser, setPasswordUser] = useState<AppUser | null>(null);
-  const [savingPassword, setSavingPassword] = useState(false);
-  const [passwordError, setPasswordError] = useState('');
+  if (!data) return error ? <ErrorState message={error} onRetry={reload} /> : <LoadingState label="Cargando congregación..." />;
 
-  // Delete user state
-  const [userToDelete, setUserToDelete] = useState<AppUser | null>(null);
-  const [deleteUserError, setDeleteUserError] = useState('');
-  const [deletingUser, setDeletingUser] = useState(false);
+  const { congregation, users } = data;
+  const activeUsers = users.filter(({ isActive }) => isActive);
 
-  async function loadDetail(selectedFilter: UserFilter = filter) {
-    if (!congregationId) return;
+  function handleChanged(message: string) {
+    setNotice(message);
+    reload();
+  }
 
-    setLoading(true);
-    setError('');
-
+  async function run(task: 'leadership' | 'export', operation: () => Promise<void>) {
+    setBusy(task);
+    setActionError('');
     try {
-      const congregationResponse = await getCongregationById(congregationId);
-      if (!congregationResponse) {
-        setError(ERROR_MESSAGES.congregationNotFound);
-        return;
-      }
-
-      const [statsResponse, usersResponse, activeUsersResponse] =
-        await Promise.all([
-          getCongregationStats(congregationId),
-          getUsersByCongregation(congregationId, selectedFilter),
-          getActiveUsersByCongregation(congregationId)
-        ]);
-
-      const secretaryResponse = activeUsersResponse.find(u => u.uid === congregationResponse.leadership?.secretaryUserId) || null;
-      const coordinatorResponse = activeUsersResponse.find(u => u.uid === congregationResponse.leadership?.coordinatorUserId) || null;
-
-      setCongregation(congregationResponse);
-      setStats(statsResponse);
-      setUsers(usersResponse);
-      setActiveUsers(activeUsersResponse);
-      setSecretary(secretaryResponse);
-      setCoordinator(coordinatorResponse);
-    } catch (err: any) {
-      setError(err.message || ERROR_MESSAGES.unexpected);
+      await operation();
+    } catch (runError) {
+      setActionError(runError instanceof Error ? runError.message : ERROR_MESSAGES.unexpected);
     } finally {
-      setLoading(false);
+      setBusy(null);
     }
   }
 
-  useEffect(() => {
-    void loadDetail(filter);
-  // The filter is refreshed explicitly by handleFilterChange.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [congregationId]);
-
-  async function handleFilterChange(nextFilter: UserFilter) {
-    setFilter(nextFilter);
-    setLoading(true);
-    setError('');
-
-    try {
-      if (!congregationId) return;
-      const response = await getUsersByCongregation(congregationId, nextFilter);
-      setUsers(response);
-    } catch (err: any) {
-      setError(err.message || ERROR_MESSAGES.unexpected);
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  async function handleSaveLeadership(leadership: CongregationLeadership) {
-    if (!congregationId || !user) return;
-
-    setSavingLeadership(true);
-    setNotice('');
-    setError('');
-
-    try {
-      await updateCongregationLeadership(congregationId, leadership);
-      setNotice('Liderazgo actualizado correctamente.');
-      await loadDetail(filter);
-    } catch (err: any) {
-      setError(err.message || ERROR_MESSAGES.unexpected);
-    } finally {
-      setSavingLeadership(false);
-    }
-  }
-
-  async function handleEditUser(user: AppUser) {
-    setEditingUser(user);
-    setEditUserError('');
-  }
-
-  async function handleSaveUser(userId: string, payload: UpdateUserPayload) {
-    if (!congregationId) return;
-    setSavingUser(true);
-    setEditUserError('');
-    try {
-      const updated = await updateUser(congregationId, userId, payload);
-      // Update the user in local state without refetching
-      setUsers((prev) => prev.map((u) => (u.uid === userId || u.id === userId) ? { ...u, ...updated } : u));
-      setActiveUsers((prev) => prev.map((u) => (u.uid === userId || u.id === userId) ? { ...u, ...updated } : u));
-      setEditingUser(null);
-      setNotice(`Usuario "${updated.displayName ?? userId}" actualizado correctamente.`);
-      setTimeout(() => setNotice(''), 4000);
-    } catch (err: any) {
-      setEditUserError(err.message || ERROR_MESSAGES.updateUser);
-    } finally {
-      setSavingUser(false);
-    }
-  }
-
-  async function handleChangePassword(user: AppUser) {
-    setPasswordUser(user);
-    setPasswordError('');
-  }
-
-  async function handleSavePassword(userId: string, password: string) {
-    if (!congregationId) return;
-    setSavingPassword(true);
-    setPasswordError('');
-    try {
-      await changeUserPassword(congregationId, userId, password);
-      setPasswordUser(null);
-      const target = users.find((u) => u.uid === userId || u.id === userId);
-      setNotice(`Contraseña de "${target ? (target.displayName ?? target.email ?? userId) : userId}" actualizada correctamente.`);
-      setTimeout(() => setNotice(''), 4000);
-    } catch (err: any) {
-      setPasswordError(err.message || ERROR_MESSAGES.changePassword);
-    } finally {
-      setSavingPassword(false);
-    }
-  }
-
-  async function handleDeleteUser() {
-    if (!congregationId || !userToDelete) return;
-    setDeletingUser(true);
-    setDeleteUserError('');
-    const userId = userToDelete.uid || userToDelete.id;
-    try {
-      await deleteUser(congregationId, userId);
-      setUsers((prev) => prev.filter((u) => u.uid !== userId && u.id !== userId));
-      setActiveUsers((prev) => prev.filter((u) => u.uid !== userId && u.id !== userId));
-      setNotice(`Usuario "${userToDelete.displayName || userToDelete.email}" eliminado correctamente.`);
-      setTimeout(() => setNotice(''), 4000);
-      setUserToDelete(null);
-    } catch (err: any) {
-      setDeleteUserError(err.message || ERROR_MESSAGES.deleteUser);
-    } finally {
-      setDeletingUser(false);
-    }
-  }
-
-  async function handleExport() {
-    if (!congregationId || !congregation) return;
-    setExporting(true);
-    setError('');
-    try {
-      await exportCongregationExcel(congregationId, congregation.name);
-    } catch (err: any) {
-      setError(err.message || ERROR_MESSAGES.exportData);
-    } finally {
-      setExporting(false);
-    }
-  }
-
-  if (loading && !congregation) return <LoadingState label="Cargando detalle de congregación..." />;
-  if (error && !congregation) return <ErrorState message={error} onRetry={() => loadDetail(filter)} />;
-  if (!congregation) return <ErrorState message={ERROR_MESSAGES.congregationNotFound} />;
+  const saveLeadership = (leadership: CongregationLeadership) => run('leadership', async () => {
+    await updateCongregationLeadership(congregationId, leadership);
+    handleChanged('Coordinador y secretario actualizados.');
+  });
 
   return (
     <section className="page-stack">
       <div className="page-header">
         <div>
-          <Link to="/congregations" className="muted-link">
-            ← Congregaciones
-          </Link>
-          <h1>{congregation.name}</h1>
-          <p>Detalle administrativo de la congregación.</p>
+          <Link to="/congregations" className="muted-link">← Congregaciones</Link>
+          <h1 className="title-with-badge">{congregation.name} <CongregationStatusBadge isActive={congregation.isActive} /></h1>
         </div>
-        <Button
-          type="button"
-          variant="secondary"
-          onClick={handleExport}
-          disabled={exporting}
-          title="Descargar Excel con todos los datos de la congregación"
-        >
-          {exporting ? 'Exportando...' : '📥 Descargar Excel'}
-        </Button>
-      </div>
-
-      {notice ? <div className="notice success">{notice}</div> : null}
-      {error ? <ErrorState message={error} onRetry={() => loadDetail(filter)} /> : null}
-
-      <div className="detail-grid">
-        <Card>
-          <h2>Datos básicos</h2>
-          <dl className="details-list">
-            <div>
-              <dt>Nombre</dt>
-              <dd>{congregation.name}</dd>
-            </div>
-            <div>
-              <dt>Ubicación</dt>
-              <dd>{[congregation.city, congregation.state, congregation.country].filter(Boolean).join(', ') || 'Sin ubicación'}</dd>
-            </div>
-            <div>
-              <dt>Circuito</dt>
-              <dd>{congregation.circuit || 'Sin circuito'}</dd>
-            </div>
-            <div>
-              <dt>Dominio</dt>
-              <dd>
-                {congregation.domain ? (
-                  <span className="domain-text domain-text--strong">
-                    @{congregation.domain.replace('.com', '')} &mdash; admin@{congregation.domain}
-                  </span>
-                ) : 'Sin dominio'}
-              </dd>
-            </div>
-            <div>
-              <dt>Plan</dt>
-              <dd>
-                <span
-                  className="plan-badge"
-                  style={{ '--plan-color': PLAN_COLORS[congregation.planKey] } as React.CSSProperties}
-                >
-                  {PLAN_LABELS[congregation.planKey]}
-                </span>
-              </dd>
-            </div>
-            <div>
-              <dt>Estado</dt>
-              <dd>
-                <CongregationStatusBadge isActive={congregation.isActive} />
-              </dd>
-            </div>
-            <div>
-              <dt>Fecha de creación</dt>
-              <dd>{formatDate(congregation.createdAt)}</dd>
-            </div>
-            <div>
-              <dt>Última actualización</dt>
-              <dd>{formatDate(congregation.updatedAt)}</dd>
-            </div>
-          </dl>
-        </Card>
-
-        <Card>
-          <h2>Liderazgo actual</h2>
-          <dl className="details-list">
-            <div>
-              <dt>Secretario</dt>
-              <dd>{getUserDisplayName(secretary)}</dd>
-            </div>
-            <div>
-              <dt>Coordinador</dt>
-              <dd>{getUserDisplayName(coordinator)}</dd>
-            </div>
-          </dl>
-        </Card>
-      </div>
-
-      {stats ? <CongregationStatsCards stats={stats} /> : null}
-
-      {/* Capacidad del plan */}
-      {stats && (() => {
-        const planKey = congregation.planKey;
-        const limit = PLAN_USER_LIMITS[planKey];
-        const color = PLAN_COLORS[planKey];
-        const used = stats.activeUsers ?? 0;
-        const pct = Math.min(100, Math.round((used / limit) * 100));
-        const remaining = Math.max(0, limit - used);
-        const tone = pct >= 90 ? 'danger' : pct >= 70 ? 'warning' : 'primary';
-        return (
-          <Card>
-            <div className="capacity-card-head">
-              <div>
-                <h2 className="capacity-card-title">Capacidad del plan</h2>
-                <span className="plan-badge" style={{ '--plan-color': color } as React.CSSProperties}>
-                  {PLAN_LABELS[planKey]}
-                </span>
-              </div>
-              <div className="capacity-card-remaining">
-                <span className={`capacity-remaining-num capacity-remaining-num--${tone}`}>{remaining}</span>
-                <p className="text-muted-sm">usuarios disponibles</p>
-              </div>
-            </div>
-            <ProgressBar value={pct} tone={tone} label={`${used} de ${limit} usuarios activos`} />
-            <div className="capacity-card-footer">
-              <span>{used} usuarios activos</span>
-              <span>{limit} máximo</span>
-            </div>
-            {/* Precio: deliberadamente en su propia línea, separado del cupo. */}
-            <p className="capacity-price-row">
-              Precio del plan: <strong>${PLAN_PRICES_MXN[planKey]} MXN/mes</strong>
-            </p>
-          </Card>
-        );
-      })()}
-
-      <LeadershipPanel
-        congregation={congregation}
-        activeUsers={activeUsers}
-        loading={savingLeadership}
-        onSave={handleSaveLeadership}
-      />
-
-      <Card>
-        <div className="section-header">
-          <div>
-            <h2>Usuarios de la congregación</h2>
-            <p>Usa ✏️ Editar para cambiar datos o 🔑 Clave para cambiar la contraseña.</p>
-          </div>
-          <Select
-            id="user-filter"
-            value={filter}
-            onChange={(event) => handleFilterChange(event.target.value as UserFilter)}
-            options={[
-              { label: 'Todos', value: 'all' },
-              { label: 'Activos', value: 'active' },
-              { label: 'Inactivos', value: 'inactive' },
-              { label: 'Administradores', value: 'admins' },
-              { label: 'Supervisores', value: 'supervisors' },
-              { label: 'Usuarios', value: 'users' },
-            ]}
-          />
-        </div>
-
-        {loading ? <LoadingState label="Cargando usuarios..." /> : <UsersTable users={users} onEdit={handleEditUser} onChangePassword={handleChangePassword} onDelete={(u) => setUserToDelete(u)} />}
-      </Card>
-
-      <EditUserModal
-        user={editingUser}
-        congregationId={congregationId ?? ''}
-        isOpen={editingUser !== null}
-        saving={savingUser}
-        error={editUserError}
-        onClose={() => { setEditingUser(null); setEditUserError(''); }}
-        onSave={handleSaveUser}
-      />
-
-      <ChangePasswordModal
-        user={passwordUser}
-        isOpen={passwordUser !== null}
-        saving={savingPassword}
-        error={passwordError}
-        onClose={() => { setPasswordUser(null); setPasswordError(''); }}
-        onSave={handleSavePassword}
-      />
-
-      <DeleteUserDialog
-        user={userToDelete}
-        loading={deletingUser}
-        error={deleteUserError}
-        onCancel={() => { setUserToDelete(null); setDeleteUserError(''); }}
-        onConfirm={handleDeleteUser}
-      />
-
-      <Card>
-        <h2>Resumen de permisos visibles</h2>
-        <div className="legend-row">
-          <RoleBadge role="admin" />
-          <RoleBadge role="supervisor" />
-          <RoleBadge role="user" />
-          <UserStatusBadge isActive />
-          <UserStatusBadge isActive={false} />
-        </div>
-        <div className="actions-right">
-          <Button type="button" variant="secondary" onClick={() => loadDetail(filter)}>
-            Recargar
+        <div className="toolbar">
+          <Button type="button" variant="secondary" disabled={loading} onClick={reload}>{loading ? 'Actualizando…' : 'Actualizar'}</Button>
+          <Button type="button" variant="secondary" disabled={busy === 'export'}
+            onClick={() => void run('export', () => exportCongregationExcel(congregationId, congregation.name))}>
+            {busy === 'export' ? 'Exportando…' : 'Descargar Excel'}
           </Button>
         </div>
-      </Card>
+      </div>
+
+      {notice ? <div className="notice success" role="status">{notice}</div> : null}
+      {error || actionError ? <ErrorState message={error || actionError} onRetry={error ? reload : undefined} /> : null}
+
+      <Tabs
+        activeTabId={searchParams.get('vista') ?? 'resumen'}
+        onChange={(vista) => setSearchParams({ vista }, { replace: true })}
+        items={[
+          {
+            id: 'resumen',
+            label: 'Resumen',
+            content: <CongregationSummary congregation={congregation} stats={countUsers(users)} activeUsers={activeUsers} />,
+          },
+          {
+            id: 'usuarios',
+            label: `Usuarios (${users.length})`,
+            content: (
+              <div className="page-stack">
+                <div className="filter-bar">
+                  <Input id="detail-user-search" type="search" label="Buscar" placeholder="Nombre o correo" value={search} onChange={(event) => setSearch(event.target.value)} />
+                  <Select id="detail-user-filter" label="Mostrar" value={filter} onChange={(event) => setFilter(event.target.value as UserFilter)}
+                    options={Object.entries(USER_FILTERS).map(([value, { label }]) => ({ label, value }))} />
+                  <Button type="button" onClick={() => setCreating(true)}>Nuevo usuario</Button>
+                </div>
+                <UserManagementTable users={visibleUsers} onChanged={handleChanged} />
+              </div>
+            ),
+          },
+          {
+            id: 'liderazgo',
+            label: 'Coordinador y secretario',
+            content: <LeadershipPanel congregation={congregation} activeUsers={activeUsers} loading={busy === 'leadership'} onSave={saveLeadership} />,
+          },
+          {
+            id: 'actividad',
+            label: 'Actividad',
+            content: (
+              <SectionCard title="Actividad" description="Cambios hechos en esta congregación desde el panel.">
+                <CongregationActivity congregationId={congregationId} />
+              </SectionCard>
+            ),
+          },
+        ]}
+      />
+
+      {creating ? (
+        <CreateUserModal
+          congregations={[{ id: congregationId, name: congregation.name }]}
+          onClose={() => setCreating(false)}
+          onCreated={(created) => {
+            setCreating(false);
+            setCredentials(created);
+            reload();
+          }}
+        />
+      ) : null}
+      <CredentialsModal title="Usuario creado" credentials={credentials} onClose={() => setCredentials(null)} />
     </section>
   );
 }

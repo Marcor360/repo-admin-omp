@@ -1,3 +1,4 @@
+import { Link } from 'react-router';
 import type { AppUser } from '../../types/user.types';
 import { isProtectedUser } from '../../../shared/contracts/userProtection';
 import { formatDate } from '../../utils/formatDate';
@@ -9,12 +10,13 @@ import { UserStatusBadge } from './UserStatusBadge';
 
 interface UsersTableProps {
   users: AppUser[];
+  congregationNames?: Map<string, string>;
   onEdit?: (user: AppUser) => void;
   onChangePassword?: (user: AppUser) => void;
   onDelete?: (user: AppUser) => void;
 }
 
-export function UsersTable({ users, onEdit, onChangePassword, onDelete }: UsersTableProps) {
+export function UsersTable({ users, congregationNames, onEdit, onChangePassword, onDelete }: UsersTableProps) {
   if (users.length === 0) {
     return <EmptyState title="No hay usuarios" description="No se encontraron usuarios con el filtro seleccionado." />;
   }
@@ -28,6 +30,7 @@ export function UsersTable({ users, onEdit, onChangePassword, onDelete }: UsersT
           <tr>
             <th>Nombre</th>
             <th>Email</th>
+            {congregationNames ? <th>Congregación</th> : null}
             <th>Rol</th>
             <th>Estado</th>
             <th>Fecha de creación</th>
@@ -42,21 +45,26 @@ export function UsersTable({ users, onEdit, onChangePassword, onDelete }: UsersT
                   {getUserDisplayName(user)}
                   {user.isSystemUser && (
                     <span className="system-user-badge" title="Usuario protegido del sistema">
-                      🤖 Sistema
+                      Sistema
                     </span>
                   )}
                 </div>
               </td>
               <td data-label="Email">{user.email || 'Sin email'}</td>
+              {congregationNames ? (
+                <td data-label="Congregación">
+                  {user.congregationId ? (
+                    <Link className="table-link" to={`/congregations/${user.congregationId}`}>
+                      {congregationNames.get(user.congregationId) ?? 'Sin nombre'}
+                    </Link>
+                  ) : 'Sin congregación'}
+                </td>
+              ) : null}
               <td data-label="Rol">
                 <RoleBadge role={user.role} />
               </td>
               <td data-label="Estado">
-                {user.isSystemUser ? (
-                  <span className="text-muted-sm">No cuenta para el plan</span>
-                ) : (
-                  <UserStatusBadge isActive={user.isActive} />
-                )}
+                <UserStatusBadge isActive={user.isActive} />
               </td>
               <td data-label="Fecha de creación">{formatDate(user.createdAt)}</td>
               {hasActions ? (
@@ -71,7 +79,7 @@ export function UsersTable({ users, onEdit, onChangePassword, onDelete }: UsersT
                         aria-label={`Editar a ${getUserDisplayName(user)}`}
                         className="row-compact-btn"
                       >
-                        ✏️ Editar
+                        Editar
                       </Button>
                     )}
                     {onChangePassword && (
@@ -83,7 +91,7 @@ export function UsersTable({ users, onEdit, onChangePassword, onDelete }: UsersT
                         aria-label={`Cambiar contraseña de ${getUserDisplayName(user)}`}
                         className="row-compact-btn row-compact-btn--info"
                       >
-                        🔑 Clave
+                        Contraseña
                       </Button>
                     )}
                     {onDelete && !isProtectedUser(user) && (
@@ -95,7 +103,7 @@ export function UsersTable({ users, onEdit, onChangePassword, onDelete }: UsersT
                         aria-label={`Eliminar a ${getUserDisplayName(user)}`}
                         className="row-compact-btn"
                       >
-                        🗑️
+                        Eliminar
                       </Button>
                     )}
                   </div>
