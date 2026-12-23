@@ -20,6 +20,7 @@ vi.mock('../../firebaseAdmin', () => {
   const collectionRef = (path: string) => ({ doc: (id: string) => docRef(`${path}/${id}`) });
   return { db: { collection: collectionRef }, adminAuth: {} };
 });
+vi.mock('../../utils/auditLog', () => ({ writeAuditLog: async () => undefined }));
 vi.mock('../../middleware/requireOwner', () => ({
   requireOwner: (_req: unknown, _res: unknown, next: () => void) => next(),
 }));

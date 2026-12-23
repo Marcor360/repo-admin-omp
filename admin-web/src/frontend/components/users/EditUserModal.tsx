@@ -9,7 +9,6 @@ import { Select } from '../ui/Select';
 
 interface EditUserModalProps {
   user: AppUser | null;
-  congregationId: string;
   isOpen: boolean;
   saving: boolean;
   error: string;
@@ -17,11 +16,8 @@ interface EditUserModalProps {
   onSave: (userId: string, payload: UpdateUserPayload) => Promise<void>;
 }
 
-// isSystemProtected removed since superadmin can edit everything
-
 export function EditUserModal({
   user,
-  congregationId: _congregationId,
   isOpen,
   saving,
   error,

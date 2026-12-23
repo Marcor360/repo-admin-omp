@@ -9,6 +9,9 @@ import congregationsRoutes from './routes/congregations.routes';
 import usersRoutes from './routes/users.routes';
 import systemRoutes from './routes/system.routes';
 import announcementsRoutes from './routes/announcements.routes';
+import globalUsersRoutes from './routes/globalUsers.routes';
+import metricsRoutes from './routes/metrics.routes';
+import activityRoutes from './routes/activity.routes';
 
 dotenv.config({ path: '.env.local' });
 dotenv.config();
@@ -43,6 +46,9 @@ app.use('/api/congregations', congregationsRoutes);
 app.use('/api/congregations/:id/users', usersRoutes);
 app.use('/api/system', systemRoutes);
 app.use('/api/announcements', announcementsRoutes);
+app.use('/api/users', globalUsersRoutes);
+app.use('/api/metrics', metricsRoutes);
+app.use('/api/activity', activityRoutes);
 
 if (process.env.NODE_ENV === 'production') {
   const distDir = fileURLToPath(new URL('../../dist', import.meta.url));

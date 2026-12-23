@@ -5,6 +5,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 
 const { add, update } = vi.hoisted(() => ({ add: vi.fn(), update: vi.fn() }));
 
+vi.mock('../../utils/auditLog', () => ({ writeAuditLog: async () => undefined }));
 vi.mock('../../middleware/requireOwner', () => ({
   requireOwner: (_req: unknown, _res: unknown, next: () => void) => next(),
 }));

@@ -74,6 +74,11 @@ export interface Congregation {
   updatedBy?: string;
 }
 
+export interface CoordinatorInput {
+  firstName: string;
+  lastName: string;
+}
+
 export interface CongregationFormInput {
   name: string;
   city?: string;
@@ -82,6 +87,8 @@ export interface CongregationFormInput {
   circuit?: string;
   planKey?: BillingPlanKey;
   isActive: boolean;
+  /** Solo al crear: dueño de la primera cuenta. */
+  coordinator?: CoordinatorInput;
 }
 
 export interface CongregationWithStats extends Congregation {

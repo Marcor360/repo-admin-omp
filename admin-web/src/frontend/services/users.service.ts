@@ -1,4 +1,4 @@
-import type { AppUser, UpdateUserPayload, UserFilter } from '../types/user.types';
+import type { AppUser, NewUserPayload, UpdateUserPayload, UserCredentials, UserFilter } from '../types/user.types';
 import { getUserDisplayName } from '../utils/userDisplay';
 import { ERROR_MESSAGES } from '../constants/messages';
 import { apiFetch } from '../lib/apiClient';
@@ -52,6 +52,42 @@ export async function getSupervisorsByCongregation(congregationId: string): Prom
 export async function getUserById(_uid: string): Promise<AppUser | null> {
   console.warn('getUserById ya no realiza llamadas directas. Busca en el array local.');
   return null;
+}
+
+export interface GlobalUsersFilters {
+  search: string;
+  congregationId: string;
+  status: '' | 'active' | 'inactive';
+  role: '' | 'admin' | 'supervisor' | 'user';
+}
+
+export interface GlobalUsersPage {
+  users: AppUser[];
+  nextCursor: string | null;
+  /** La búsqueda encontró más usuarios de los que devuelve. */
+  truncated: boolean;
+}
+
+/** Página de usuarios de todas las congregaciones. */
+export async function getAllUsers(
+  filters: GlobalUsersFilters,
+  cursor?: string,
+): Promise<GlobalUsersPage> {
+  const params = new URLSearchParams(Object.entries({ ...filters, cursor: cursor ?? '' }).filter(([, value]) => value));
+  const res = await apiFetch(`/api/users?${params}`);
+  if (!res.ok) throw new Error(ERROR_MESSAGES.loadUsers);
+  return res.json();
+}
+
+export async function createUser(congregationId: string, user: NewUserPayload): Promise<UserCredentials> {
+  const res = await apiFetch(`/api/congregations/${congregationId}/users`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(user),
+  });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(body.error || ERROR_MESSAGES.createUser);
+  return body;
 }
 
 export async function updateUser(

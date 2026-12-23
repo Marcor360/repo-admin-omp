@@ -242,6 +242,23 @@ npm run migrate:lifecycle-status              # dry-run
 npm run migrate:lifecycle-status -- --apply
 ```
 
+## Usuarios, uso y pagos
+
+| Sección | Ruta de la API | Origen |
+| --- | --- | --- |
+| Inicio | `GET /api/metrics/usage?days=7\|30\|90` | Firebase Auth (últimas sesiones) y `usageDaily/{fecha}` |
+| Usuarios | `GET /api/users`, `POST /api/congregations/:id/users` | `users` |
+| Pagos | `GET /api/metrics/billing` | `congregations` y `billingHistory` |
+| Actividad | `GET /api/activity` | `adminAuditLogs` |
+
+- `usageDaily` lo escribe cada hora la función `recordHourlyUsage` de OMP. Guarda
+  totales por congregación y hora, nunca por persona. Sin esa función desplegada,
+  las gráficas por hora y por día aparecen vacías; las últimas sesiones sí funcionan.
+- Las métricas se guardan 5 minutos en memoria para no repetir lecturas.
+- La primera cuenta de una congregación es la del coordinador: administrador, con el
+  cargo asignado y con lugar en el plan. Ya no se crea con `isSystemUser`. Al dar un
+  cargo a una cuenta que aún tenga esa marca, el panel la retira.
+
 ## Alcance de los avisos
 
 OMP descarta todo aviso de `systemAnnouncements` sin `scope` igual a `global` o

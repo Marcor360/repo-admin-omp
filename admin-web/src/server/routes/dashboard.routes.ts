@@ -10,13 +10,11 @@ router.get('/stats', requireOwner, async (req, res) => {
     if (!db) return res.status(500).json({ error: 'Firebase Admin no configurado.' });
     const database = db;
     const stats = await dashboardCache.getOrLoad('stats', async () => {
-      const [totalCongregations, activeCongregations, activeUsers, inactiveUsers, systemActiveUsers, systemInactiveUsers] = await Promise.all([
+      const [totalCongregations, activeCongregations, activeUsers, inactiveUsers] = await Promise.all([
         database.collection('congregations').count().get(),
         database.collection('congregations').where('isActive', '==', true).count().get(),
         database.collection('users').where('isActive', '==', true).count().get(),
         database.collection('users').where('isActive', '==', false).count().get(),
-        database.collection('users').where('isActive', '==', true).where('isSystemUser', '==', true).count().get(),
-        database.collection('users').where('isActive', '==', false).where('isSystemUser', '==', true).count().get(),
       ]);
 
       const totalC = totalCongregations.data().count;
@@ -26,8 +24,8 @@ router.get('/stats', requireOwner, async (req, res) => {
         totalCongregations: totalC,
         activeCongregations: activeC,
         inactiveCongregations: totalC - activeC,
-        activeUsers: activeUsers.data().count - systemActiveUsers.data().count,
-        inactiveUsers: inactiveUsers.data().count - systemInactiveUsers.data().count
+        activeUsers: activeUsers.data().count,
+        inactiveUsers: inactiveUsers.data().count
       };
     });
     res.json(stats);

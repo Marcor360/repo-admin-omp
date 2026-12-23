@@ -29,6 +29,14 @@ describe('planLeadershipUpdates', () => {
     }]);
   });
 
+  it('convierte la cuenta del sistema en la de una persona, aunque ya tuviera el cargo', () => {
+    const system = user('admin', { role: 'admin', isSystemUser: true, servicePosition: 'coordinador', serviceAssignments: [COORDINATOR] });
+
+    const [{ update }] = planLeadershipUpdates([system], { coordinador: 'admin' });
+
+    expect(update).toMatchObject({ isSystemUser: false, servicePosition: 'coordinador', role: 'admin' });
+  });
+
   it('retira el cargo a quien lo tenía sin tocar su rol', () => {
     const ana = user('ana', { role: 'admin', servicePosition: 'coordinador', serviceAssignments: [COORDINATOR, CLEANING] });
 

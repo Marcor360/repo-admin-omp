@@ -13,8 +13,9 @@ export async function writeAuditLog(entry: AuditLogEntry): Promise<void> {
     console.error('writeAuditLog: Firebase Admin no configurado, entrada descartada:', entry);
     return;
   }
+  // La acción ya se aplicó: un fallo del registro no debe presentarla como fallida.
   await db.collection('adminAuditLogs').add({
     ...entry,
     createdAt: FieldValue.serverTimestamp(),
-  });
+  }).catch((error) => console.error('No se pudo registrar la acción:', entry.action, error));
 }

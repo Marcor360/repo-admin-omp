@@ -1,6 +1,3 @@
-import { PLAN_USER_LIMITS } from '../../shared/contracts/billing';
-import { currentPlanLimit } from '../utils/planLimits';
-import { normalizeLegacyPlanKey } from '../utils/planLegacy';
 import { invalidateAdminReadsAfterMutation } from '../utils/adminReadCaches';
 import { findActiveReferences } from '../utils/userDeletion';
 import { isProtectedUser } from '../../shared/contracts/userProtection';
@@ -9,6 +6,11 @@ import { assertRoleAllowsLeadership, LeadershipConflict } from '../domain/leader
 import { requireOwner } from '../middleware/requireOwner';
 import { db, adminAuth } from '../firebaseAdmin';
 import { FieldValue, FieldPath } from 'firebase-admin/firestore';
+import { reserveActiveSeat } from '../domain/activeUserCapacity';
+import { createCongregationUser } from '../domain/userCreation';
+import { newUserSchema } from '../schemas/user.schemas';
+import { writeAuditLog } from '../utils/auditLog';
+import { toUserDto } from '../utils/userDto';
 import { applyUserActivation, UserUpdateConflict } from '../domain/userActivation';
 import { parseOrRespond } from '../utils/validate';
 import { congregationIdParamSchema, usersQuerySchema } from '../schemas/congregationDetail.schemas';
@@ -45,41 +47,42 @@ router.get('/', requireOwner, async (req, res) => {
     }
 
     const snapshot = await fsQuery.get();
-    const users = snapshot.docs.map(doc => {
-      const data = doc.data();
-      return {
-        id: doc.id,
-        uid: data.uid,
-        displayName: data.displayName,
-        name: data.name,
-        firstName: data.firstName,
-        middleName: data.middleName,
-        lastName: data.lastName,
-        secondLastName: data.secondLastName,
-        email: data.email,
-        phone: data.phone,
-        gender: data.gender,
-        role: data.role || 'Sin rol',
-        isActive: data.isActive ?? true,
-        isSystemUser: data.isSystemUser ?? false,
-        protectedFromDeletion: data.protectedFromDeletion ?? false,
-        isPrimaryAdmin: data.isPrimaryAdmin ?? false,
-        isRootAdmin: data.isRootAdmin ?? false,
-        systemProtected: data.systemProtected ?? false,
-        congregationId: data.congregationId,
-        congregationDomain: data.congregationDomain,
-        createdAt: data.createdAt,
-        updatedAt: data.updatedAt,
-        createdBy: data.createdBy,
-        updatedBy: data.updatedBy,
-      };
-    });
-
+    const users = snapshot.docs.map(toUserDto);
     const nextCursor = snapshot.docs.length === query.limit ? snapshot.docs[snapshot.docs.length - 1].id : null;
     res.json({ users, nextCursor });
   } catch (error) {
     console.error('Error fetching users:', error);
     res.status(500).json({ error: 'Error fetching users' });
+  }
+});
+
+// POST /api/congregations/:id/users — alta con correo generado y contraseña temporal.
+router.post('/', requireOwner, async (req, res) => {
+  const params = parseOrRespond(congregationIdParamSchema, req.params, res);
+  if (!params) return;
+  const user = parseOrRespond(newUserSchema, req.body, res);
+  if (!user) return;
+  if (!db || !adminAuth) return res.status(500).json({ error: 'Firebase Admin no configurado.' });
+
+  try {
+    const congregation = (await db.collection('congregations').doc(params.id).get()).data();
+    if (!congregation) return res.status(404).json({ error: 'Congregación no encontrada.' });
+
+    const actor = req.userEmail ?? 'superadmin';
+    const credentials = await createCongregationUser({
+      auth: adminAuth, database: db, congregationId: params.id, congregation, user, actor,
+    });
+    await writeAuditLog({
+      actor,
+      action: 'user_created',
+      target: params.id,
+      metadata: { name: congregation.name ?? null, userId: credentials.uid, email: credentials.email, role: user.role },
+    });
+    res.status(201).json(credentials);
+  } catch (error) {
+    if (error instanceof UserUpdateConflict) return res.status(409).json({ error: error.message });
+    console.error('Error creando usuario:', error);
+    res.status(500).json({ error: 'No se pudo crear el usuario.' });
   }
 });
 
@@ -153,22 +156,7 @@ router.patch('/:userId', requireOwner, async (req, res) => {
       const user = await transaction.get(userRef);
       if (user.get('congregationId') !== congregationId) throw new UserUpdateConflict('El usuario ya no pertenece a la congregación.');
       if (isActive && user.get('isActive') !== true) {
-        const congregation = database.collection('congregations').doc(congregationId);
-        const lock = congregation.collection('private').doc('activeUserCapacity');
-        await transaction.get(lock);
-        const [root, legacy] = await Promise.all([transaction.get(congregation), transaction.get(congregation.collection('private').doc('plan'))]);
-        const billing = root.get('billing') ?? {};
-        const key = normalizeLegacyPlanKey(billing.planKey ?? root.get('planKey') ?? legacy.get('planKey') ?? legacy.get('planId')) ?? 'omp_80';
-        const stored = billing.activeUsersLimit ?? billing.userLimit ?? root.get('activeUsersLimit') ?? root.get('userLimit')
-          ?? legacy.get('activeUsersLimit') ?? legacy.get('userLimit');
-        const limit = typeof stored === 'number' && Number.isFinite(stored)
-          ? Math.max(PLAN_USER_LIMITS.omp_80, currentPlanLimit(Math.floor(stored))) : PLAN_USER_LIMITS[key];
-        const query = database.collection('users').where('congregationId', '==', congregationId).where('isActive', '==', true);
-        const total = (await transaction.get(query.count())).data().count;
-        if (total >= limit) {
-          throw new UserUpdateConflict(`La congregación tiene ${total} usuarios activos y su plan permite ${limit}. No quedan lugares disponibles.`);
-        }
-        transaction.set(lock, { updatedAt: FieldValue.serverTimestamp() });
+        await reserveActiveSeat(database, transaction, congregationId);
       }
       assertRoleAllowsLeadership(user.data() ?? {}, role);
       transaction.update(userRef, updates);
@@ -176,6 +164,13 @@ router.patch('/:userId', requireOwner, async (req, res) => {
 
     const updated = await userRef.get();
     const data = updated.data() as any;
+
+    await writeAuditLog({
+      actor: req.userEmail ?? 'superadmin',
+      action: 'user_updated',
+      target: congregationId,
+      metadata: { userId, email: data.email ?? null, role, isActive },
+    });
 
     res.json({
       id: updated.id,
@@ -246,6 +241,13 @@ router.patch('/:userId/password', requireOwner, async (req, res) => {
       updatedBy: (req as any).userEmail ?? 'superadmin',
     });
 
+    await writeAuditLog({
+      actor: req.userEmail ?? 'superadmin',
+      action: 'user_password_changed',
+      target: congregationId,
+      metadata: { userId, email: currentData.email ?? null },
+    });
+
     res.json({ success: true, message: 'Contraseña actualizada correctamente.' });
   } catch (error: any) {
     console.error('Error changing password:', error);
@@ -298,6 +300,13 @@ router.delete('/:userId', requireOwner, async (req, res) => {
 
     // 2. Eliminar de Firestore
     await userRef.delete();
+
+    await writeAuditLog({
+      actor: req.userEmail ?? 'superadmin',
+      action: 'user_deleted',
+      target: congregationId,
+      metadata: { userId, email: currentData.email ?? null },
+    });
 
     res.json({ success: true, message: 'Usuario eliminado correctamente.' });
   } catch (error: any) {
