@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CreateUserModal } from '../components/users/CreateUserModal';
 import { CredentialsModal } from '../components/users/CredentialsModal';
 import { UserManagementTable } from '../components/users/UserManagementTable';
@@ -29,7 +29,11 @@ export function UsersPage() {
   const [credentials, setCredentials] = useState<UserCredentials | null>(null);
 
   // Cada página nueva de resultados descarta las que se habían añadido con «Cargar más».
-  useEffect(() => setExtra(null), [firstPage.data]);
+  const shownPage = useRef(firstPage.data);
+  useEffect(() => {
+    shownPage.current = firstPage.data;
+    setExtra(null);
+  }, [firstPage.data]);
 
   useEffect(() => {
     const timer = window.setTimeout(
@@ -55,10 +59,12 @@ export function UsersPage() {
 
   async function loadMore() {
     if (!nextCursor) return;
+    const requestedFrom = firstPage.data;
     setLoadingMore(true);
     setError('');
     try {
       const page = await getAllUsers(filters, nextCursor);
+      if (shownPage.current !== requestedFrom) return;
       setExtra((current) => ({ users: [...(current?.users ?? []), ...page.users], nextCursor: page.nextCursor }));
     } catch (loadError) {
       setError(loadError instanceof Error ? loadError.message : ERROR_MESSAGES.loadUsers);
@@ -110,6 +116,10 @@ export function UsersPage() {
           <UserManagementTable users={users} congregationNames={names} onChanged={handleChanged} />
         </div>
       ) : firstPage.loading ? <LoadingState label="Cargando usuarios..." /> : null}
+
+      {firstPage.data?.truncated ? (
+        <p className="form-note">Hay más resultados. Escribe más letras o elige una congregación para verlos.</p>
+      ) : null}
 
       {nextCursor ? (
         <div className="actions-center">

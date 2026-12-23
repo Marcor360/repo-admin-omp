@@ -61,11 +61,18 @@ export interface GlobalUsersFilters {
   role: '' | 'admin' | 'supervisor' | 'user';
 }
 
+export interface GlobalUsersPage {
+  users: AppUser[];
+  nextCursor: string | null;
+  /** La búsqueda encontró más usuarios de los que devuelve. */
+  truncated: boolean;
+}
+
 /** Página de usuarios de todas las congregaciones. */
 export async function getAllUsers(
   filters: GlobalUsersFilters,
   cursor?: string,
-): Promise<{ users: AppUser[]; nextCursor: string | null }> {
+): Promise<GlobalUsersPage> {
   const params = new URLSearchParams(Object.entries({ ...filters, cursor: cursor ?? '' }).filter(([, value]) => value));
   const res = await apiFetch(`/api/users?${params}`);
   if (!res.ok) throw new Error(ERROR_MESSAGES.loadUsers);

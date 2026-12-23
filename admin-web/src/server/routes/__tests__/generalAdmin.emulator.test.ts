@@ -171,6 +171,7 @@ describe.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)('administración general',
     expect(await ids(`search=${tag}`)).toHaveLength(3);
     expect(await ids(`search=${tag}&congregationId=${north.id}&status=active`)).toEqual([admin]);
     expect(await ids(`congregationId=${north.id}&role=admin&status=active`)).toEqual([admin]);
+    expect(await ids(`search=uno&congregationId=${north.id}`)).toEqual([admin]);
   });
 
   it('agrega el uso por congregación sin exponer cuentas', async () => {
