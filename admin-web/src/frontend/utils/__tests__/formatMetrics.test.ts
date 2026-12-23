@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatDay, formatHour, formatRelative, pluralize } from '../formatMetrics';
+import { formatRelative, pluralize } from '../formatMetrics';
 
 const HOUR = 3_600_000;
 const NOW = Date.UTC(2026, 11, 23, 12);
@@ -15,11 +15,6 @@ describe('formatRelative', () => {
   ])('%s se lee «%s»', (millis, expected) => {
     expect(formatRelative(millis, NOW)).toBe(expected);
   });
-});
-
-it('formatea horas y días sin correrlos de zona', () => {
-  expect([0, 9, 12, 19].map(formatHour)).toEqual(['12 a. m.', '9 a. m.', '12 p. m.', '7 p. m.']);
-  expect(formatDay('2026-12-01')).toBe('1 dic');
 });
 
 it('usa el singular solo con uno', () => {

@@ -1,47 +1,38 @@
 import { Router } from 'express';
-import { FieldPath, Timestamp, type Firestore } from 'firebase-admin/firestore';
+import { Timestamp, type Firestore } from 'firebase-admin/firestore';
 import type { BillingMetrics, PaymentEvent } from '../../shared/contracts/metrics';
 import { monthlyTotal, toBillingRow } from '../domain/billingSummary';
-import { buildUsageMetrics, usageDates, type UsageDay } from '../domain/usage';
+import { buildUsageMetrics } from '../domain/usage';
 import { adminAuth, db } from '../firebaseAdmin';
 import { requireOwner } from '../middleware/requireOwner';
-import { usageQuerySchema } from '../schemas/metrics.schemas';
 import { readAccountActivity } from '../utils/accountActivity';
 import { usageCache } from '../utils/adminReadCaches';
 import { countActiveUsers } from '../utils/userCounts';
-import { parseOrRespond } from '../utils/validate';
 
 const PAYMENTS_DAYS = 90;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 const router = Router();
 
-// GET /api/metrics/usage?days=7|30|90
-router.get('/usage', requireOwner, async (req, res) => {
-  const query = parseOrRespond(usageQuerySchema, req.query, res);
-  if (!query) return;
+// GET /api/metrics/usage — se calcula al consultarlo, con la última sesión que guarda Firebase Auth.
+router.get('/usage', requireOwner, async (_req, res) => {
   if (!db || !adminAuth) return res.status(500).json({ error: 'Firebase Admin no configurado.' });
 
-  const { days } = query;
   const [database, auth] = [db, adminAuth];
   try {
-    res.json(await usageCache.getOrLoad(String(days), async () => {
-      const now = Date.now();
-      const [congregations, accounts, usageDays] = await Promise.all([
+    res.json(await usageCache.getOrLoad('all', async () => {
+      const [congregations, accounts] = await Promise.all([
         database.collection('congregations').select('name', 'isActive').get(),
         readAccountActivity(auth, database),
-        database.collection('usageDaily').where(FieldPath.documentId(), '>=', usageDates(days, now)[0]).get(),
       ]);
       return buildUsageMetrics({
-        days,
-        now,
+        now: Date.now(),
         congregations: congregations.docs.map((doc) => ({
           id: doc.id,
           name: doc.get('name') ?? doc.id,
           isActive: doc.get('isActive') !== false,
         })),
         accounts,
-        usageDays: usageDays.docs.map((doc): UsageDay => ({ date: doc.id, hours: doc.get('hours') ?? {} })),
       });
     }));
   } catch (error) {

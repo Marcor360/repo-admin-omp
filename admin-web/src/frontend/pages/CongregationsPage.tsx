@@ -30,8 +30,6 @@ import {
 import type { CreateCongregationResult } from '../services/congregations.service';
 import type { Congregation, CongregationFormInput, CongregationWithStats } from '../types/congregation.types';
 
-const loadUsage = () => getUsageMetrics(30);
-
 export function CongregationsPage() {
   const { user } = useAuth();
   const [congregations, setCongregations] = useState<CongregationWithStats[]>([]);
@@ -57,7 +55,7 @@ export function CongregationsPage() {
   const term = normalizeText(search);
 
   // El uso es un dato adicional: si falla, la lista sigue funcionando.
-  const usage = useResource(loadUsage);
+  const usage = useResource(getUsageMetrics);
   const usageById = useMemo(
     () => usage.data && new Map(usage.data.congregations.map((item) => [item.id, item])),
     [usage.data],

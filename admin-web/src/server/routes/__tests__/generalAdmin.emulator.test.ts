@@ -25,7 +25,6 @@ vi.mock('../../middleware/requireOwner', () => ({
 }));
 
 import { db } from '../../firebaseAdmin';
-import { usageDates } from '../../domain/usage';
 import { usageCache } from '../../utils/adminReadCaches';
 import activityRoutes from '../activity.routes';
 import congregationsRoutes from '../congregations.routes';
@@ -178,13 +177,10 @@ describe.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)('administración general',
     const congregation = await seedCongregation();
     const [uid] = await seedUsers(congregation.id, [{}]);
     auth.listUsers.mockResolvedValue({ users: [{ uid, metadata: { lastRefreshTime: new Date().toISOString() } }] });
-    const today = usageDates(1, Date.now())[0];
-    await firestore.collection('usageDaily').doc(today).set({ hours: { '08': { [congregation.id]: 4 } } });
 
-    const usage = await get<UsageMetrics>('/metrics/usage?days=7');
+    const usage = await get<UsageMetrics>('/metrics/usage');
 
-    expect(usage.congregations.find(({ id }) => id === congregation.id)).toMatchObject({ active24h: 1, personHours: 4 });
-    expect(usage.byHour[8]).toBe(4);
+    expect(usage.congregations.find(({ id }) => id === congregation.id)).toMatchObject({ active24h: 1, active30d: 1 });
     expect(JSON.stringify(usage)).not.toContain(uid);
   });
 

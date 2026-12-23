@@ -1,4 +1,4 @@
-import type { ActivityEntry, BillingMetrics, UsageMetrics, UsageRange } from '../../shared/contracts/metrics';
+import type { ActivityEntry, BillingMetrics, UsageMetrics } from '../../shared/contracts/metrics';
 import { ERROR_MESSAGES } from '../constants/messages';
 import { apiFetch } from '../lib/apiClient';
 
@@ -11,8 +11,8 @@ async function getJson<T>(path: string, fallbackMessage: string): Promise<T> {
   return res.json();
 }
 
-export const getUsageMetrics = (days: UsageRange) =>
-  getJson<UsageMetrics>(`/api/metrics/usage?days=${days}`, ERROR_MESSAGES.loadUsage);
+export const getUsageMetrics = () =>
+  getJson<UsageMetrics>('/api/metrics/usage', ERROR_MESSAGES.loadUsage);
 
 export const getBillingMetrics = () =>
   getJson<BillingMetrics>('/api/metrics/billing', ERROR_MESSAGES.loadPayments);

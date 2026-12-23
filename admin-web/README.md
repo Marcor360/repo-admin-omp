@@ -273,14 +273,13 @@ npm run migrate:lifecycle-status -- --apply
 
 | Sección | Ruta de la API | Origen |
 | --- | --- | --- |
-| Inicio | `GET /api/metrics/usage?days=7\|30\|90` | Firebase Auth (últimas sesiones) y `usageDaily/{fecha}` |
+| Inicio | `GET /api/metrics/usage` | Firebase Auth: última sesión de cada cuenta |
 | Usuarios | `GET /api/users`, `POST /api/congregations/:id/users` | `users` |
 | Pagos | `GET /api/metrics/billing` | `congregations` y `billingHistory` |
 | Actividad | `GET /api/activity` | `adminAuditLogs` |
 
-- `usageDaily` lo escribe cada hora la función `recordHourlyUsage` de OMP. Guarda
-  totales por congregación y hora, nunca por persona. Sin esa función desplegada,
-  las gráficas por hora y por día aparecen vacías; las últimas sesiones sí funcionan.
+- El uso se calcula al abrir el panel; no hay ninguna tarea programada. Firebase Auth
+  solo conserva la última sesión, así que no existe un historial por hora ni por día.
 - Las métricas se guardan 5 minutos en memoria para no repetir lecturas.
 - La primera cuenta de una congregación es la del coordinador: administrador, con el
   cargo asignado y con lugar en el plan. Ya no se crea con `isSystemUser`. Al dar un
