@@ -123,7 +123,32 @@ Configuración única en Firebase Console (no se puede automatizar):
 
 ## Despliegue en Cloud Run
 
-Desde `admin-web/`:
+Cada fusión en `main` que cambie `admin-web/` publica el panel: el flujo
+`admin-web-validate.yml` valida, construye la imagen y actualiza el servicio
+`omp-admin-portal`. Si una prueba falla, no se publica y sigue la versión anterior.
+
+El flujo solo cambia la imagen. Las variables (`OWNER_EMAILS`), el secreto de
+Stripe y la cuenta de servicio se administran en Cloud Run y se conservan.
+
+GitHub se identifica con Workload Identity Federation, sin claves guardadas. Se
+autoriza una sola vez desde Cloud Shell:
+
+```bash
+bash scripts/setup-github-deploy.sh
+```
+
+`.env.production` contiene la configuración pública de Firebase que se incluye al
+construir. No guardes secretos ahí.
+
+Para volver a una versión anterior, elige su revisión en Cloud Run. La siguiente
+fusión en `main` vuelve a publicar la más reciente:
+
+```bash
+gcloud run revisions list --service omp-admin-portal --region us-central1
+gcloud run services update-traffic omp-admin-portal --region us-central1 --to-revisions REVISION=100
+```
+
+Para crear el servicio desde cero, desde `admin-web/`:
 
 ```bash
 gcloud run deploy omp-admin-portal \
