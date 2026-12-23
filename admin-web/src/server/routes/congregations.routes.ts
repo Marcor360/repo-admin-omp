@@ -14,6 +14,7 @@ import { congregationsCache, invalidateAdminReadsAfterMutation, overviewCache } 
 import { findLeader, LeadershipConflict, planLeadershipUpdates, type UserProfile } from '../domain/leadership';
 import { getCurrentMonthId } from '../utils/monthId';
 import { writeAuditLog } from '../utils/auditLog';
+import { generateTemporaryPassword } from '../utils/temporaryPassword';
 import { type LifecycleStatus, deriveLifecycleStatus, isTransitionAllowed } from '../domain/lifecycle';
 import { buildBillingExemption } from '../domain/billingExemption';
 import { getStripe } from '../utils/stripeClient';
@@ -164,12 +165,7 @@ router.post('/', requireOwner, async (req, res) => {
     const docRef = await db.collection('congregations').add(newCongregation);
     const congregationId = docRef.id;
 
-    // Generate temporary password (12 chars)
-    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789@#!';
-    let tempPassword = '';
-    for (let i = 0; i < 12; i++) {
-      tempPassword += chars.charAt(Math.floor(Math.random() * chars.length));
-    }
+    const tempPassword = generateTemporaryPassword();
 
     // Create first admin user in Firebase Auth
     const adminEmail = `admin@${domain}`;
@@ -208,6 +204,13 @@ router.post('/', requireOwner, async (req, res) => {
 
     const doc = await docRef.get();
     const data = doc.data() as any;
+
+    await writeAuditLog({
+      actor: req.userEmail ?? 'superadmin',
+      action: 'congregation_created',
+      target: congregationId,
+      metadata: { name, planKey },
+    });
 
     res.status(201).json({
       congregation: {
@@ -266,6 +269,13 @@ router.patch('/:id', requireOwner, async (req, res) => {
     await db.collection('congregations').doc(req.params.id as string).update(updates);
     const doc = await db.collection('congregations').doc(req.params.id as string).get();
     const data = doc.data();
+    await writeAuditLog({
+      actor: req.userEmail ?? 'superadmin',
+      action: 'congregation_updated',
+      target: doc.id,
+      metadata: { name: data?.name ?? null },
+    });
+
     res.json({ id: doc.id, ...data, planKey: resolvePlanKey(data), lifecycleStatus: deriveLifecycleStatus(data) });
   } catch (error) {
     res.status(500).json({ error: 'Error updating congregation' });
@@ -782,6 +792,13 @@ router.patch('/:id/billing', requireOwner, async (req, res) => {
     await db.collection('congregations').doc(req.params.id as string).update(updates);
     
     const doc = await db.collection('congregations').doc(req.params.id as string).get();
+    await writeAuditLog({
+      actor: req.userEmail ?? 'superadmin',
+      action: 'billing_updated',
+      target: doc.id,
+      metadata: { name: doc.data()?.name ?? null, billingMode, status: status || 'none', planKey: planKey ?? null },
+    });
+
     res.json({ success: true, billing: doc.data()?.billing });
   } catch (error) {
     console.error('Error updating billing:', error);
@@ -1210,6 +1227,13 @@ router.delete('/:id', requireOwner, async (req, res) => {
 
     // 10. Finalmente eliminar el documento raíz de la congregación
     await congRef.delete();
+
+    await writeAuditLog({
+      actor: req.userEmail ?? 'superadmin',
+      action: 'congregation_deleted',
+      target: congregationId,
+      metadata: { name: congName, users: summary.users ?? 0 },
+    });
 
     console.warn(
       `✅ Congregación "${congName}" (${congregationId}) eliminada completamente. Resumen:`,

@@ -3,6 +3,7 @@ import { requireOwner } from '../middleware/requireOwner';
 import { db } from '../firebaseAdmin';
 import { FieldValue, Timestamp } from 'firebase-admin/firestore';
 import { announcementAudienceSchema } from '../schemas/announcement.schemas';
+import { writeAuditLog } from '../utils/auditLog';
 import { parseOrRespond } from '../utils/validate';
 
 const router = Router();
@@ -62,6 +63,13 @@ router.post('/', requireOwner, async (req, res) => {
     const docRef = await db.collection('systemAnnouncements').add(docData);
     const savedDoc = await docRef.get();
 
+    await writeAuditLog({
+      actor: req.userEmail ?? 'superadmin',
+      action: 'announcement_created',
+      target: docRef.id,
+      metadata: { name: title },
+    });
+
     res.json({ id: savedDoc.id, ...savedDoc.data() });
   } catch (error) {
     console.error('Error creating announcement:', error);
@@ -107,6 +115,13 @@ router.patch('/:id', requireOwner, async (req, res) => {
     await docRef.update(updates);
     
     const updatedDoc = await docRef.get();
+    await writeAuditLog({
+      actor: req.userEmail ?? 'superadmin',
+      action: 'announcement_updated',
+      target: id,
+      metadata: { name: updatedDoc.data()?.title ?? null },
+    });
+
     res.json({ id: updatedDoc.id, ...updatedDoc.data() });
   } catch (error) {
     console.error('Error updating announcement:', error);
@@ -122,6 +137,13 @@ router.delete('/:id', requireOwner, async (req, res) => {
     const id = req.params.id as string;
     await db.collection('systemAnnouncements').doc(id).delete();
     
+    await writeAuditLog({
+      actor: req.userEmail ?? 'superadmin',
+      action: 'announcement_deleted',
+      target: id,
+      metadata: {  },
+    });
+
     res.json({ success: true });
   } catch (error) {
     console.error('Error deleting announcement:', error);
