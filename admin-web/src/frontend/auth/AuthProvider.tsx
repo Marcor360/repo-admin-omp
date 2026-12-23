@@ -1,13 +1,13 @@
 import { createContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
   GoogleAuthProvider,
-  onIdTokenChanged,
+  onAuthStateChanged,
   signInWithPopup,
   signOut,
   type User,
 } from 'firebase/auth';
 import { auth } from '../firebase/firebase';
-import { apiFetch } from '../lib/apiClient';
+import { abortPendingRequests, apiFetch } from '../lib/apiClient';
 import type { AuthContextValue, OwnerUser } from '../types/auth.types';
 
 export const AuthContext = createContext<AuthContextValue | undefined>(undefined);
@@ -23,7 +23,8 @@ export function AuthProvider({ children }: AuthProviderProps) {
   const [authReady, setAuthReady] = useState(false);
 
   useEffect(() => {
-    const unsubscribe = onIdTokenChanged(auth, async (firebaseUser: User | null) => {
+    // No se escucha la renovación del token: con la pestaña abierta llamaría al servidor cada hora.
+    const unsubscribe = onAuthStateChanged(auth, async (firebaseUser: User | null) => {
       if (!firebaseUser) {
         setUser(null);
         setIsSuperAdmin(false);
@@ -63,6 +64,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
       },
       logout: async () => {
         await signOut(auth);
+        abortPendingRequests();
       },
     }),
     [authReady, isSuperAdmin, loading, user],
