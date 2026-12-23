@@ -93,9 +93,10 @@ jobs:
         run: |
           gcloud auth configure-docker "$REGION-docker.pkg.dev" --quiet
           docker push "$IMAGE"
-      # Solo cambia la imagen: conserva variables, secretos y cuenta de servicio.
+      # Se apaga sin uso y solo se cobra durante las peticiones.
+      # Conserva variables, secretos y cuenta de servicio.
       - name: Deploy to Cloud Run
         run: |
           target=("$SERVICE" --project "$PROJECT" --region "$REGION" --quiet)
-          gcloud run deploy "${target[@]}" --image "$IMAGE"
+          gcloud run deploy "${target[@]}" --image "$IMAGE" --min-instances 0 --cpu-throttling
           gcloud run services update-traffic "${target[@]}" --to-latest
