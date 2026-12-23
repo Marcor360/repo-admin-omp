@@ -83,10 +83,27 @@ function buildUserUpdate(assignments: ServiceAssignment[]): UpdateData<DocumentD
   };
 }
 
+/** Campos de un perfil nuevo que nace con el cargo, equivalentes a `buildUserUpdate`. */
+export function newLeaderFields(position: LeadershipPosition): DocumentData {
+  const assignment: ServiceAssignment = { position, label: LEADERSHIP_LABELS[position] };
+  return {
+    role: 'admin',
+    servicePosition: position,
+    department: assignment.label,
+    serviceAssignments: [assignment],
+    serviceAssignmentKeys: [assignmentKey(assignment)],
+    privileges: { isElder: true, isMinisterialServant: false },
+    isElder: true,
+    isMinisterialServant: false,
+  };
+}
+
 /**
  * Calcula qué perfiles cambian para que cada cargo quede en una sola persona.
  * Quien lo deja conserva su rol y sus demás funciones, como en OMP. Recibe
  * también a los inactivos: si conservaran el cargo, al reactivarlos habría dos.
+ * Una cuenta del sistema que recibe un cargo pasa a ser la de una persona: sin
+ * retirar la marca, OMP la oculta de las listas y no se le puede asignar nada.
  */
 export function planLeadershipUpdates(
   users: UserProfile[],
@@ -107,7 +124,9 @@ export function planLeadershipUpdates(
     const isHeld = (position: string) => current.some((item) => item.position === position);
     const isLost = (position: string) => positions.some((item) => item === position && changes[item] !== id);
 
-    const hasChanges = gained.some((position) => !isHeld(position) || data.role !== 'admin')
+    const leavesSystem = gained.length > 0 && data.isSystemUser === true;
+    const hasChanges = leavesSystem
+      || gained.some((position) => !isHeld(position) || data.role !== 'admin')
       || current.some(({ position }) => isLost(position));
     if (!hasChanges) return [];
 
@@ -118,6 +137,6 @@ export function planLeadershipUpdates(
     if (next.filter(({ position }) => isLeadership(position)).length > 1) {
       throw new LeadershipConflict('Una misma persona no puede ser coordinador y secretario a la vez.');
     }
-    return [{ id, update: buildUserUpdate(next) }];
+    return [{ id, update: { ...buildUserUpdate(next), ...(leavesSystem ? { isSystemUser: false } : {}) } }];
   });
 }

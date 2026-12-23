@@ -14,7 +14,9 @@ import { congregationsCache, invalidateAdminReadsAfterMutation, overviewCache } 
 import { findLeader, LeadershipConflict, planLeadershipUpdates, type UserProfile } from '../domain/leadership';
 import { getCurrentMonthId } from '../utils/monthId';
 import { writeAuditLog } from '../utils/auditLog';
-import { generateTemporaryPassword } from '../utils/temporaryPassword';
+import { createCongregationUser } from '../domain/userCreation';
+import { UserUpdateConflict } from '../domain/userActivation';
+import { coordinatorSchema } from '../schemas/user.schemas';
 import { type LifecycleStatus, deriveLifecycleStatus, isTransitionAllowed } from '../domain/lifecycle';
 import { buildBillingExemption } from '../domain/billingExemption';
 import { getStripe } from '../utils/stripeClient';
@@ -62,15 +64,11 @@ router.get('/', requireOwner, async (req, res) => {
       
         const [
           totalActiveSnap,
-          systemActiveSnap,
           totalInactiveSnap,
-          systemInactiveSnap,
           leaders
         ] = await Promise.all([
           db!.collection('users').where('congregationId', '==', id).where('isActive', '==', true).count().get(),
-          db!.collection('users').where('congregationId', '==', id).where('isActive', '==', true).where('isSystemUser', '==', true).count().get(),
           db!.collection('users').where('congregationId', '==', id).where('isActive', '==', false).count().get(),
-          db!.collection('users').where('congregationId', '==', id).where('isActive', '==', false).where('isSystemUser', '==', true).count().get(),
           loadLeaders(database, id)
         ]);
 
@@ -81,8 +79,8 @@ router.get('/', requireOwner, async (req, res) => {
           nameKey: data.nameKey || data.code || '',
           planKey: resolvePlanKey(data),
           lifecycleStatus: deriveLifecycleStatus(data),
-          activeUsersCount: totalActiveSnap.data().count - systemActiveSnap.data().count,
-          inactiveUsersCount: totalInactiveSnap.data().count - systemInactiveSnap.data().count,
+          activeUsersCount: totalActiveSnap.data().count,
+          inactiveUsersCount: totalInactiveSnap.data().count,
           leadership: toLeadership(leaders),
           secretaryName: getLeaderName(leaders.secretary),
           coordinatorName: getLeaderName(leaders.coordinator)
@@ -134,10 +132,18 @@ router.post('/', requireOwner, async (req, res) => {
       return res.status(400).json({ error: `Plan inválido. Opciones: ${BILLING_PLANS.join(', ')}` });
     }
 
+    const coordinator = parseOrRespond(coordinatorSchema, req.body.coordinator, res);
+    if (!coordinator) return;
+
     // Generate nameKey and domain
     const nameKey = name.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]/g, '');
     const domain = `${nameKey}.com`;
     const timestamp = FieldValue.serverTimestamp();
+
+    // Los correos de acceso se forman con el dominio, así que no puede repetirse.
+    if (!(await db.collection('congregations').where('domain', '==', domain).limit(1).get()).empty) {
+      return res.status(409).json({ error: 'Ya existe una congregación con ese nombre.' });
+    }
 
     // Create congregation document
     const newCongregation = {
@@ -165,42 +171,21 @@ router.post('/', requireOwner, async (req, res) => {
     const docRef = await db.collection('congregations').add(newCongregation);
     const congregationId = docRef.id;
 
-    const tempPassword = generateTemporaryPassword();
-
-    // Create first admin user in Firebase Auth
-    const adminEmail = `admin@${domain}`;
-    let authUser;
+    let firstAdmin;
     try {
-      authUser = await adminAuth.createUser({
-        email: adminEmail,
-        password: tempPassword,
-        displayName: `Admin ${name}`,
+      firstAdmin = await createCongregationUser({
+        auth: adminAuth,
+        database: db,
+        congregationId,
+        congregation: newCongregation,
+        user: { ...coordinator, role: 'admin' },
+        position: 'coordinador',
+        actor: req.userEmail ?? 'superadmin',
       });
-    } catch (authError: any) {
-      // Rollback congregation if user creation fails
+    } catch (creationError) {
       await docRef.delete();
-      return res.status(400).json({ error: `Error creando usuario admin: ${authError.message}` });
+      throw creationError;
     }
-
-    // Create user document in Firestore
-    const userTimestamp = FieldValue.serverTimestamp();
-    await db.collection('users').doc(authUser.uid).set({
-      uid: authUser.uid,
-      email: adminEmail,
-      displayName: `Admin ${name}`,
-      firstName: 'Admin',
-      lastName: name,
-      role: 'admin',
-      isActive: true,
-      isSystemUser: true,        // usuario creado automáticamente por el sistema — no cuenta para el límite del plan
-      status: 'active',
-      congregationId,
-      congregationDomain: domain,
-      passwordIsTemporary: true,
-      createdAt: userTimestamp,
-      updatedAt: userTimestamp,
-      createdBy: req.userEmail,
-    });
 
     const doc = await docRef.get();
     const data = doc.data() as any;
@@ -222,13 +207,10 @@ router.post('/', requireOwner, async (req, res) => {
         planKey: resolvePlanKey(data),
         lifecycleStatus: deriveLifecycleStatus(data),
       },
-      firstAdmin: {
-        email: adminEmail,
-        password: tempPassword,
-        uid: authUser.uid,
-      },
+      firstAdmin,
     });
   } catch (error: any) {
+    if (error instanceof UserUpdateConflict) return res.status(409).json({ error: error.message });
     console.error('Error creating congregation:', error);
     res.status(500).json({ error: error.message || 'Error creating congregation' });
   }
@@ -620,10 +602,6 @@ router.get('/:id/overview', requireOwner, async (req, res) => {
       const cong = congDoc.data()!;
 
       const monthId = getCurrentMonthId();
-      // Sin `isSystemUser != true`: Firestore exige un índice compuesto nuevo
-      // para esa combinación de filtros. En vez de eso, contamos por rol con
-      // igualdades simples (ya indexadas, mismo patrón que GET /) y restamos
-      // el usuario admin del sistema aparte — siempre se crea con role:'admin'.
       const usersActiveByRole = (role: string) =>
         db!.collection('users')
           .where('congregationId', '==', params.id)
@@ -636,7 +614,6 @@ router.get('/:id/overview', requireOwner, async (req, res) => {
         adminCountSnap,
         supervisorCountSnap,
         userCountSnap,
-        systemActiveCountSnap,
         activeUsersSelectSnap,
         monthlyTerritorySnap,
         reportsCountSnap,
@@ -649,12 +626,7 @@ router.get('/:id/overview', requireOwner, async (req, res) => {
         database.collection('users')
           .where('congregationId', '==', params.id)
           .where('isActive', '==', true)
-          .where('isSystemUser', '==', true)
-          .count().get(),
-        database.collection('users')
-          .where('congregationId', '==', params.id)
-          .where('isActive', '==', true)
-          .select('uid', 'isSystemUser')
+          .select('uid')
           .get(),
         database.collection('congregations').doc(params.id).collection('monthlyTerritoryAssignments').doc(monthId).get(),
         database.collection('congregations').doc(params.id).collection('preachingReports').doc(monthId).collection('submissions').count().get(),
@@ -664,8 +636,7 @@ router.get('/:id/overview', requireOwner, async (req, res) => {
       ]);
 
       const usersByRole = {
-        // Resta el/los admin(es) de sistema: siempre tienen role:'admin', nunca supervisor/user.
-        admin: Math.max(0, adminCountSnap.data().count - systemActiveCountSnap.data().count),
+        admin: adminCountSnap.data().count,
         supervisor: supervisorCountSnap.data().count,
         user: userCountSnap.data().count,
       };
@@ -674,7 +645,6 @@ router.get('/:id/overview', requireOwner, async (req, res) => {
       // Sesión reciente (30 días) resuelta vía Firebase Auth — no hay campo
       // equivalente en Firestore en el principal.
       const uids = activeUsersSelectSnap.docs
-        .filter((doc) => doc.data().isSystemUser !== true)
         .map((doc) => String(doc.data().uid ?? doc.id))
         .filter(Boolean);
       let usersWithRecentSession = 0;
@@ -868,9 +838,9 @@ router.get('/:id/export', requireOwner, async (req, res) => {
       { campo: 'Plan OMP', valor: `${PLAN_LABELS[planKey]} (hasta ${PLAN_USER_LIMITS[planKey]} usuarios)` },
       { campo: 'Precio del plan', valor: `$${PLAN_PRICES_MXN[planKey]} MXN/mes` },
       { campo: 'Estado', valor: cong.isActive !== false ? 'Activo' : 'Inactivo' },
-      { campo: 'Total usuarios', valor: String(users.filter((u: any) => !u.isSystemUser).length) },
-      { campo: 'Usuarios activos', valor: String(users.filter((u: any) => u.isActive !== false && !u.isSystemUser).length) },
-      { campo: 'Usuarios inactivos', valor: String(users.filter((u: any) => u.isActive === false && !u.isSystemUser).length) },
+      { campo: 'Total usuarios', valor: String(users.length) },
+      { campo: 'Usuarios activos', valor: String(users.filter((u: any) => u.isActive !== false).length) },
+      { campo: 'Usuarios inactivos', valor: String(users.filter((u: any) => u.isActive === false).length) },
       { campo: 'Creado por', valor: cong.createdBy || cong.updatedBy || '' },
       { campo: 'Actualizado por', valor: cong.updatedBy || cong.createdBy || '' },
       { campo: 'Fecha de creación', valor: fmt(cong.createdAt) },

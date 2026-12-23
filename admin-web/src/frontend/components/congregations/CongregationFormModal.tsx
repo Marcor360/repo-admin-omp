@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { VALIDATION_MESSAGES } from '../../constants/messages';
-import type { BillingPlanKey, Congregation, CongregationFormInput } from '../../types/congregation.types';
+import type { BillingPlanKey, Congregation, CongregationFormInput, CoordinatorInput } from '../../types/congregation.types';
 import { BILLING_PLANS, PLAN_COLORS, PLAN_LABELS, PLAN_PRICES_MXN, PLAN_USER_LIMITS } from '../../types/congregation.types';
 import { Button } from '../ui/Button';
 import { Input } from '../ui/Input';
@@ -14,6 +14,8 @@ interface CongregationFormModalProps {
   onClose: () => void;
   onSubmit: (input: CongregationFormInput) => Promise<void> | void;
 }
+
+const emptyCoordinator: CoordinatorInput = { firstName: '', lastName: '' };
 
 const initialForm: CongregationFormInput = {
   name: '',
@@ -33,6 +35,7 @@ export function CongregationFormModal({
   onSubmit,
 }: CongregationFormModalProps) {
   const [form, setForm] = useState<CongregationFormInput>(initialForm);
+  const [coordinator, setCoordinator] = useState(emptyCoordinator);
   const [error, setError] = useState('');
   const isEditing = Boolean(congregation);
 
@@ -51,6 +54,7 @@ export function CongregationFormModal({
       });
     } else {
       setForm(initialForm);
+      setCoordinator(emptyCoordinator);
     }
 
     setError('');
@@ -65,7 +69,7 @@ export function CongregationFormModal({
       return;
     }
 
-    await onSubmit(form);
+    await onSubmit(isEditing ? form : { ...form, coordinator });
   }
 
   return (
@@ -142,6 +146,28 @@ export function CongregationFormModal({
             })}
           </div>
         </div>
+
+        {isEditing ? null : (
+          <>
+            <p className="form-note full-span">
+              El coordinador recibe la primera cuenta, con rol de administrador. Desde ella crea a los demás usuarios.
+            </p>
+            <Input
+              id="coordinator-first-name"
+              label="Nombre del coordinador"
+              value={coordinator.firstName}
+              onChange={(event) => setCoordinator((current) => ({ ...current, firstName: event.target.value }))}
+              required
+            />
+            <Input
+              id="coordinator-last-name"
+              label="Apellido del coordinador"
+              value={coordinator.lastName}
+              onChange={(event) => setCoordinator((current) => ({ ...current, lastName: event.target.value }))}
+              required
+            />
+          </>
+        )}
 
         {error ? <p className="form-error full-span">{error}</p> : null}
         <footer className="modal-footer full-span">

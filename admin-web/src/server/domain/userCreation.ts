@@ -3,6 +3,7 @@ import { FieldValue, type DocumentData, type Firestore } from 'firebase-admin/fi
 import type { NewUser } from '../schemas/user.schemas';
 import { generateTemporaryPassword } from '../utils/temporaryPassword';
 import { reserveActiveSeat } from './activeUserCapacity';
+import { newLeaderFields, type LeadershipPosition } from './leadership';
 import { UserUpdateConflict } from './userActivation';
 
 type CreationAuth = Pick<Auth, 'getUserByEmail' | 'createUser' | 'deleteUser'>;
@@ -47,9 +48,10 @@ export async function createCongregationUser(input: {
   congregationId: string;
   congregation: DocumentData;
   user: NewUser;
+  position?: LeadershipPosition;
   actor: string;
 }): Promise<{ uid: string; email: string; password: string }> {
-  const { auth, database, congregationId, user, actor } = input;
+  const { auth, database, congregationId, user, position, actor } = input;
   const domain: unknown = input.congregation.emailDomain ?? input.congregation.domain;
   if (typeof domain !== 'string' || !domain) {
     throw new UserUpdateConflict('La congregación no tiene un dominio de correo configurado.');
@@ -77,6 +79,7 @@ export async function createCongregationUser(input: {
         serviceAssignmentKeys: [],
         isElder: false,
         isMinisterialServant: false,
+        ...(position ? newLeaderFields(position) : {}),
         passwordIsTemporary: true,
         createdBy: actor,
         updatedBy: actor,

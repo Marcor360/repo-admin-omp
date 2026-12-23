@@ -28,6 +28,7 @@ import { db } from '../../firebaseAdmin';
 import { usageDates } from '../../domain/usage';
 import { usageCache } from '../../utils/adminReadCaches';
 import activityRoutes from '../activity.routes';
+import congregationsRoutes from '../congregations.routes';
 import globalUsersRoutes from '../globalUsers.routes';
 import metricsRoutes from '../metrics.routes';
 import usersRoutes from '../users.routes';
@@ -43,6 +44,7 @@ describe.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)('administración general',
   beforeAll(async () => {
     const app = express().use(express.json())
       .use('/congregations/:id/users', usersRoutes)
+      .use('/congregations', congregationsRoutes)
       .use('/users', globalUsersRoutes)
       .use('/metrics', metricsRoutes)
       .use('/activity', activityRoutes);
@@ -83,6 +85,49 @@ describe.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)('administración general',
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(NEW_USER),
+  });
+
+  it('crea la congregación con el coordinador como primera cuenta, que cuenta en el plan', async () => {
+    const name = `Sur ${randomUUID()}`;
+    const create = (coordinator?: object) => fetch(`${baseUrl}/congregations`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name, coordinator }),
+    });
+
+    expect((await create()).status).toBe(400);
+
+    const response = await create({ firstName: 'Ana', lastName: 'Ruiz' });
+    expect(response.status).toBe(201);
+    const { congregation, firstAdmin } = await response.json() as {
+      congregation: { id: string; domain: string }; firstAdmin: { uid: string; email: string };
+    };
+    expect(firstAdmin.email).toBe(`anaruiz@${congregation.domain}`);
+
+    const profile = (await firestore.collection('users').doc(firstAdmin.uid).get()).data()!;
+    expect(profile).toMatchObject({
+      role: 'admin', isActive: true, congregationId: congregation.id, displayName: 'Ana Ruiz',
+      servicePosition: 'coordinador', serviceAssignmentKeys: ['coordinador:'], isElder: true,
+    });
+    expect(profile.isSystemUser).toBeUndefined();
+
+    const list = await get<{ id: string; activeUsersCount: number; coordinatorName: string }[]>('/congregations');
+    expect(list.find(({ id }) => id === congregation.id)).toMatchObject({ activeUsersCount: 1, coordinatorName: 'Ana Ruiz' });
+
+    expect((await create({ firstName: 'Leo', lastName: 'Paz' })).status).toBe(409);
+  });
+
+  it('no deja una congregación sin cuenta si falla el alta del coordinador', async () => {
+    auth.createUser.mockRejectedValue(new Error('auth caído'));
+    const name = `Oeste ${randomUUID()}`;
+    const response = await fetch(`${baseUrl}/congregations`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name, coordinator: { firstName: 'Ana', lastName: 'Ruiz' } }),
+    });
+
+    expect(response.status).toBe(500);
+    expect((await firestore.collection('congregations').where('name', '==', name).get()).empty).toBe(true);
   });
 
   it('da de alta a un usuario con el perfil que espera OMP y lo registra en la actividad', async () => {
