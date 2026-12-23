@@ -1,7 +1,7 @@
 import express from 'express';
 import cors from 'cors';
 import dotenv from 'dotenv';
-import path from 'path';
+import { fileURLToPath } from 'node:url';
 
 import meRoutes from './routes/me.routes';
 import dashboardRoutes from './routes/dashboard.routes';
@@ -45,9 +45,10 @@ app.use('/api/system', systemRoutes);
 app.use('/api/announcements', announcementsRoutes);
 
 if (process.env.NODE_ENV === 'production') {
-  app.use(express.static(path.join(__dirname, '../../dist')));
-  app.get('*', (req, res) => {
-    res.sendFile(path.join(__dirname, '../../dist/index.html'));
+  const distDir = fileURLToPath(new URL('../../dist', import.meta.url));
+  app.use(express.static(distDir));
+  app.get('/{*path}', (_req, res) => {
+    res.sendFile('index.html', { root: distDir });
   });
 }
 

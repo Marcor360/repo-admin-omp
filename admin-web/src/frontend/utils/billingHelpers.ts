@@ -46,11 +46,6 @@ export function canUseCongregation(congregation: Congregation): boolean {
     return true;
   }
 
-  // Si billingMode es manual, devolver true solo si status es active o trialing
-  if (billingMode === 'manual') {
-    return status === 'active' || status === 'trialing';
-  }
-
   // Si billingMode es paid, devolver true si status es active, trialing o past_due
   if (billingMode === 'paid') {
     return status === 'active' || status === 'trialing' || status === 'past_due';

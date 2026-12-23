@@ -1623,6 +1623,11 @@ tr.is-system-user {
   border: 1px solid var(--border);
 }
 
+.announcement-congregations {
+  max-height: 220px;
+  overflow-y: auto;
+}
+
 .checkbox-label {
   display: flex;
   align-items: center;

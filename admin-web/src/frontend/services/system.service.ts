@@ -3,8 +3,7 @@ import { apiFetch } from '../lib/apiClient';
 
 export interface MaintenanceStatus {
   active: boolean;
-  activatedAt?: string;
-  activatedBy?: string;
+  activatedAt?: number; // epoch ms
   expiresAt?: number;   // epoch ms — para el countdown
   maxHours?: number;
 }
@@ -20,7 +19,7 @@ export async function getMaintenanceStatus(): Promise<MaintenanceStatus> {
 
 export async function setMaintenanceMode(
   active: boolean,
-): Promise<{ success: boolean; affected?: number; restored?: number; message: string }> {
+): Promise<{ success: boolean; message: string }> {
   const res = await apiFetch('/api/system/maintenance', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },

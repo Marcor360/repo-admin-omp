@@ -2,6 +2,8 @@ import { Router } from 'express';
 import { requireOwner } from '../middleware/requireOwner';
 import { db } from '../firebaseAdmin';
 import { FieldValue, Timestamp } from 'firebase-admin/firestore';
+import { announcementAudienceSchema } from '../schemas/announcement.schemas';
+import { parseOrRespond } from '../utils/validate';
 
 const router = Router();
 
@@ -38,7 +40,11 @@ router.post('/', requireOwner, async (req, res) => {
       return res.status(400).json({ error: 'Faltan campos requeridos.' });
     }
 
+    const audience = parseOrRespond(announcementAudienceSchema, req.body, res);
+    if (!audience) return;
+
     const docData = {
+      ...audience,
       title,
       message,
       type,
@@ -71,6 +77,10 @@ router.patch('/:id', requireOwner, async (req, res) => {
     const id = req.params.id as string;
     const { title, message, type, active, target, showOnce, priority, startsAt, endsAt } = req.body;
 
+    const changesAudience = req.body.scope !== undefined || req.body.congregationIds !== undefined;
+    const audience = changesAudience ? parseOrRespond(announcementAudienceSchema, req.body, res) : {};
+    if (!audience) return;
+
     const docRef = db.collection('systemAnnouncements').doc(id);
     const doc = await docRef.get();
     
@@ -79,6 +89,7 @@ router.patch('/:id', requireOwner, async (req, res) => {
     }
 
     const updates: any = {
+      ...audience,
       updatedAt: FieldValue.serverTimestamp(),
       updatedBy: req.userEmail ?? 'superadmin',
     };

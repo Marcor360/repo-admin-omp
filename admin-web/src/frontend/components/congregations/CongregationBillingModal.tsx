@@ -1,10 +1,20 @@
 import { useEffect, useState } from 'react';
 import { useEscapeKey } from '../../hooks/useEscapeKey';
-import type { BillingPlanKey, Congregation } from '../../types/congregation.types';
+import { ERROR_MESSAGES } from '../../constants/messages';
+import { getCongregationStripeIds } from '../../services/congregations.service';
+import type { BillingPlanKey, Congregation, StripeIds } from '../../types/congregation.types';
 import { BILLING_PLANS, planDisplayLabel } from '../../types/congregation.types';
+import { BILLING_MODES, resolveBillingMode, type BillingMode } from '../../../shared/contracts/billingMode';
+import { endOfDayIso, toDateInputValue } from '../../utils/formatDate';
 import { Button } from '../ui/Button';
 import { Input } from '../ui/Input';
 import { Select } from '../ui/Select';
+
+const BILLING_MODE_LABELS: Record<BillingMode, string> = {
+  paid: 'Con cobro automático (Stripe)',
+  free: 'Exenta (gratis o pago fuera de Stripe)',
+  disabled: 'Facturación desactivada',
+};
 
 interface CongregationBillingModalProps {
   congregation: Congregation | null;
@@ -23,35 +33,36 @@ export function CongregationBillingModal({
   onClose,
   onSave,
 }: CongregationBillingModalProps) {
-  const [billingMode, setBillingMode] = useState<'paid' | 'free' | 'manual' | 'disabled'>('disabled');
+  const [billingMode, setBillingMode] = useState<BillingMode>('disabled');
   const [status, setStatus] = useState('none');
   const [planKey, setPlanKey] = useState<BillingPlanKey>('omp_80');
   const [exemptReason, setExemptReason] = useState('');
   const [exemptUntil, setExemptUntil] = useState('');
   
-  // Read-only Stripe fields just for visibility
-  const [stripeCustomerId, setStripeCustomerId] = useState('');
-  const [stripeSubscriptionId, setStripeSubscriptionId] = useState('');
+  const [stripeIds, setStripeIds] = useState<StripeIds | null>(null);
+  const [stripeError, setStripeError] = useState(false);
 
   useEffect(() => {
     if (congregation && isOpen) {
       const b = congregation.billing;
-      setBillingMode(b?.billingMode || 'disabled');
+      const exemption = congregation.billingExemption;
+      setBillingMode(exemption?.exempt ? 'free' : resolveBillingMode(b?.billingMode));
       setStatus(b?.status || 'none');
       setPlanKey(b?.planKey || 'omp_80');
-      setExemptReason(b?.exemptReason || '');
-      
-      if (b?.exemptUntil && (b.exemptUntil as any).toDate) {
-        setExemptUntil((b.exemptUntil as any).toDate().toISOString().slice(0, 10));
-      } else if (b?.exemptUntil) {
-        setExemptUntil(new Date(b.exemptUntil as unknown as string).toISOString().slice(0, 10));
-      } else {
-        setExemptUntil('');
-      }
-
-      setStripeCustomerId(b?.stripeCustomerId || '');
-      setStripeSubscriptionId(b?.stripeSubscriptionId || '');
+      setExemptReason((exemption?.exempt ? exemption.reason : b?.exemptReason) || '');
+      setExemptUntil(toDateInputValue(exemption?.exempt ? exemption.expiresAt : b?.exemptUntil));
     }
+  }, [congregation, isOpen]);
+
+  useEffect(() => {
+    if (!congregation || !isOpen) return;
+    let current = true;
+    setStripeIds(null);
+    setStripeError(false);
+    getCongregationStripeIds(congregation.id)
+      .then((ids) => { if (current) setStripeIds(ids); })
+      .catch(() => { if (current) setStripeError(true); });
+    return () => { current = false; };
   }, [congregation, isOpen]);
 
   useEscapeKey(onClose, isOpen);
@@ -65,7 +76,7 @@ export function CongregationBillingModal({
       status,
       planKey,
       exemptReason,
-      exemptUntil: exemptUntil ? new Date(exemptUntil).toISOString() : null,
+      exemptUntil: exemptUntil ? endOfDayIso(exemptUntil) : null,
     });
   }
 
@@ -92,13 +103,8 @@ export function CongregationBillingModal({
                 id="billingMode"
                 label="Modo de Facturación *"
                 value={billingMode}
-                onChange={(e) => setBillingMode(e.target.value as any)}
-                options={[
-                  { label: 'Con cobro automático (Stripe)', value: 'paid' },
-                  { label: 'Pago manual', value: 'manual' },
-                  { label: 'Gratis / Exenta', value: 'free' },
-                  { label: 'Facturación desactivada', value: 'disabled' },
-                ]}
+                onChange={(e) => setBillingMode(e.target.value as BillingMode)}
+                options={BILLING_MODES.map((mode) => ({ label: BILLING_MODE_LABELS[mode], value: mode }))}
               />
 
               <Select
@@ -124,14 +130,14 @@ export function CongregationBillingModal({
                 options={BILLING_PLANS.map((key) => ({ label: planDisplayLabel(key), value: key }))}
               />
 
-              {(billingMode === 'free' || billingMode === 'manual') && (
+              {billingMode === 'free' && (
                 <>
                   <Input
                     id="exemptReason"
                     label="Motivo de la exención / Notas"
                     value={exemptReason}
                     onChange={(e) => setExemptReason(e.target.value)}
-                    placeholder="Ej. Promoción especial, trato manual..."
+                    placeholder="Ej. Promoción especial, pago por transferencia..."
                   />
                   <Input
                     id="exemptUntil"
@@ -146,8 +152,14 @@ export function CongregationBillingModal({
 
             <div className="readonly-panel">
               <h4>Datos de Stripe (Solo lectura)</h4>
-              <p><strong>Customer ID:</strong> {stripeCustomerId || 'No asignado'}</p>
-              <p><strong>Subscription ID:</strong> {stripeSubscriptionId || 'No asignado'}</p>
+              {stripeError && <p className="form-error">{ERROR_MESSAGES.loadStripeIds}</p>}
+              {!stripeError && !stripeIds && <p>Cargando...</p>}
+              {stripeIds && (
+                <>
+                  <p><strong>Customer ID:</strong> {stripeIds.customerId ?? 'No asignado'}</p>
+                  <p><strong>Subscription ID:</strong> {stripeIds.subscriptionId ?? 'No asignado'}</p>
+                </>
+              )}
             </div>
 
             {error && <p className="form-error">{error}</p>}

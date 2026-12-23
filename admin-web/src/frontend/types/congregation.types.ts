@@ -1,6 +1,8 @@
 import type { Timestamp } from 'firebase/firestore';
 import type { BillingPlanKey } from '../../shared/contracts/billing';
+import type { BillingMode } from '../../shared/contracts/billingMode';
 
+export type { StripeIds } from '../../shared/contracts/stripeIds';
 export type { BillingPlanKey } from '../../shared/contracts/billing';
 export { BILLING_PLANS, PLAN_LABELS, PLAN_PRICES_MXN, PLAN_USER_LIMITS, planDisplayLabel } from '../../shared/contracts/billing';
 
@@ -15,21 +17,18 @@ export const PLAN_COLORS: Record<BillingPlanKey, string> = {
  * la fuente de verdad que lee el principal; lifecycleStatus es más rico. */
 export type LifecycleStatus = 'active' | 'paused' | 'blocked' | 'archived';
 
+/** Resuelto por el servidor a partir de los cargos de servicio de los usuarios. */
 export interface CongregationLeadership {
   secretaryUserId?: string | null;
   coordinatorUserId?: string | null;
 }
 
 export interface CongregationBilling {
-  billingMode: 'paid' | 'free' | 'manual' | 'disabled';
+  billingMode: BillingMode;
   status: 'active' | 'trialing' | 'past_due' | 'canceled' | 'unpaid' | 'none';
   planKey?: BillingPlanKey;
   activeUsersLimit?: number;
   userLimit?: number;
-
-  stripeCustomerId?: string | null;
-  stripeSubscriptionId?: string | null;
-  stripePriceId?: string | null;
 
   currentPeriodStart?: Timestamp | null;
   currentPeriodEnd?: Timestamp | null;
@@ -41,6 +40,13 @@ export interface CongregationBilling {
   exemptUntil?: Timestamp | null;
 
   updatedAt?: Timestamp;
+}
+
+/** Exención que aplica OMP. También puede concederla el administrador raíz desde la app. */
+export interface BillingExemption {
+  exempt?: boolean;
+  reason?: string | null;
+  expiresAt?: Timestamp | null;
 }
 
 export interface Congregation {
@@ -61,6 +67,7 @@ export interface Congregation {
   blockReason?: string | null;
   leadership?: CongregationLeadership;
   billing?: CongregationBilling;
+  billingExemption?: BillingExemption;
   createdAt?: Timestamp;
   updatedAt?: Timestamp;
   createdBy?: string;

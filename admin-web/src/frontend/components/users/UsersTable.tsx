@@ -1,4 +1,5 @@
 import type { AppUser } from '../../types/user.types';
+import { isProtectedUser } from '../../../shared/contracts/userProtection';
 import { formatDate } from '../../utils/formatDate';
 import { getUserDisplayName } from '../../utils/userDisplay';
 import { Button } from '../ui/Button';
@@ -85,7 +86,7 @@ export function UsersTable({ users, onEdit, onChangePassword, onDelete }: UsersT
                         🔑 Clave
                       </Button>
                     )}
-                    {onDelete && (
+                    {onDelete && !isProtectedUser(user) && (
                       <Button
                         type="button"
                         variant="danger"
