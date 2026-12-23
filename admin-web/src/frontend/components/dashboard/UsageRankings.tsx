@@ -1,23 +1,31 @@
+import { useState } from 'react';
 import { Link } from 'react-router';
 import type { CongregationUsage, UsageMetrics } from '../../../shared/contracts/metrics';
 import { formatRelative, pluralize } from '../../utils/formatMetrics';
 import { RankingBars } from '../charts/RankingBars';
 import { SectionCard } from '../ui/SectionCard';
+import { Select } from '../ui/Select';
 
 const VISIBLE = 8;
 
-/** Sin mediciones por hora, se ordena por las personas que entraron en 30 días. */
-function rankByUsage({ congregations, measuredSince }: UsageMetrics) {
-  const valueOf = (item: CongregationUsage) => (measuredSince ? item.personHours : item.active30d);
-  return congregations
-    .map((item) => ({ id: item.id, name: item.name, value: valueOf(item), to: `/congregations/${item.id}` }))
+type Period = 'active24h' | 'active7d' | 'active30d';
+
+const PERIODS: { value: Period; label: string }[] = [
+  { value: 'active24h', label: 'Últimas 24 horas' },
+  { value: 'active7d', label: 'Últimos 7 días' },
+  { value: 'active30d', label: 'Últimos 30 días' },
+];
+
+const rankByUsage = (congregations: CongregationUsage[], period: Period) =>
+  congregations
+    .map((item) => ({ id: item.id, name: item.name, value: item[period], to: `/congregations/${item.id}` }))
     .filter(({ value }) => value > 0)
     .sort((a, b) => b.value - a.value)
     .slice(0, VISIBLE);
-}
 
 export function UsageRankings({ usage }: { usage: UsageMetrics }) {
-  const ranking = rankByUsage(usage);
+  const [period, setPeriod] = useState<Period>('active30d');
+  const ranking = rankByUsage(usage.congregations, period);
   const recent = usage.congregations
     .filter(({ lastActivityAt }) => lastActivityAt !== null)
     .sort((a, b) => (b.lastActivityAt ?? 0) - (a.lastActivityAt ?? 0))
@@ -27,13 +35,14 @@ export function UsageRankings({ usage }: { usage: UsageMetrics }) {
     <div className="detail-grid">
       <SectionCard
         title="Congregaciones con más uso"
-        description={usage.measuredSince ? `Últimos ${usage.days} días. Cada persona activa en una hora cuenta como una sesión.` : 'Personas que entraron en los últimos 30 días.'}
+        description="Personas que entraron en el periodo."
+        action={(
+          <Select id="usage-period" aria-label="Periodo" value={period} options={PERIODS}
+            onChange={(event) => setPeriod(event.target.value as Period)} />
+        )}
       >
         {ranking.length > 0 ? (
-          <RankingBars
-            items={ranking}
-            formatValue={(value) => (usage.measuredSince ? pluralize(value, 'sesión', 'sesiones') : pluralize(value, 'persona', 'personas'))}
-          />
+          <RankingBars items={ranking} formatValue={(value) => pluralize(value, 'persona', 'personas')} />
         ) : <p className="form-note">Ninguna congregación ha usado OMP en este periodo.</p>}
       </SectionCard>
       <SectionCard title="Últimas congregaciones con sesión" description="Según la actividad más reciente de sus cuentas.">

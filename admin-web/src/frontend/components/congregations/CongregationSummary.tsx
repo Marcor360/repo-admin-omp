@@ -1,4 +1,4 @@
-import { useCallback, type CSSProperties } from 'react';
+import type { CSSProperties } from 'react';
 import { useResource } from '../../hooks/useResource';
 import { getUsageMetrics } from '../../services/metrics.service';
 import type { Congregation } from '../../types/congregation.types';
@@ -11,8 +11,6 @@ import { getUserDisplayName } from '../../utils/userDisplay';
 import { ProgressBar } from '../ui/ProgressBar';
 import { SectionCard } from '../ui/SectionCard';
 import { StatCard } from '../ui/StatCard';
-
-const USAGE_DAYS = 30;
 
 interface CongregationSummaryProps {
   congregation: Congregation;
@@ -37,7 +35,7 @@ function PlanCapacity({ congregation, used }: { congregation: Congregation; used
 }
 
 export function CongregationSummary({ congregation, stats, activeUsers }: CongregationSummaryProps) {
-  const usage = useResource(useCallback(() => getUsageMetrics(USAGE_DAYS), []));
+  const usage = useResource(getUsageMetrics);
   const row = usage.data?.congregations.find(({ id }) => id === congregation.id);
   const usageValue = (value?: string | number) => value ?? (usage.error ? 'Sin datos' : '…');
   const leaderName = (uid?: string | null) => getUserDisplayName(activeUsers.find((user) => user.id === uid));
@@ -57,11 +55,7 @@ export function CongregationSummary({ congregation, stats, activeUsers }: Congre
       <div className="stats-grid stats-grid--4">
         <StatCard label="Última sesión" value={usageValue(row && formatRelative(row.lastActivityAt))} />
         <StatCard label="Entraron esta semana" value={usageValue(row?.active7d)} hint="Personas, últimos 7 días" />
-        <StatCard
-          label="Sesiones"
-          value={usage.data && !usage.data.measuredSince ? 'Sin medir' : usageValue(row?.personHours)}
-          hint={`Últimos ${USAGE_DAYS} días`}
-        />
+        <StatCard label="Entraron este mes" value={usageValue(row?.active30d)} hint="Personas, últimos 30 días" />
         <StatCard
           label="Usuarios activos"
           value={stats.activeUsers}
